@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="splash_bg">#15131A</color>
+    <color name="widget_bg">#2C2839</color>
+    <color name="widget_text_primary">#E3DEE9</color>
+    <color name="widget_text_secondary">#A9A3BE</color>
+    <color name="widget_accent">#C5C4F2</color>
+    <color name="widget_divider">#7E7796</color>
+    <color name="splash_bg">#1C1926</color>
 </resources>

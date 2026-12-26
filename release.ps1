@@ -13,6 +13,8 @@
 #   5. git 提交 + 打 tag vX.Y
 #   6. gh CLI 创建 GitHub Release（上传本地构建的 APK，说明取自 Notes）
 #   7. 推送 main 与 tag（-NoPush 跳过；远端已存在同名 tag 时先删除再推）
+#   8. 自有更新源：复制 APK 到 website/downloads/ 并生成 update.json（含 SHA-256）
+#   9. -Deploy 时调用 website/tools/deploy.ps1 直传 Cloudflare Pages（项目 schedule）
 #
 # 注意：PRIVACY_POLICY.md 与关于页「主要功能」表不自动改，涉及时手动补。
 
@@ -21,7 +23,8 @@ param(
     [string[]]$Notes = @(),
     [switch]$SkipBuild,
     [switch]$NoPush,
-    [switch]$NoRelease
+    [switch]$NoRelease,
+    [switch]$Deploy
 )
 
 $ErrorActionPreference = "Stop"
@@ -73,7 +76,7 @@ $readme = [regex]::Replace(
     '> 当前版本 \*\*v[^*]+\*\*[^\r\n]*((\r?\n> [^\r\n]*)*)',
     { param($m)
         $hl = if ($Notes.Count -gt 0) { "> v$Version 亮点：" + ($Notes -join "；") + "。" } else { $null }
-        $out = "> 当前版本 **v$Version**｜支持 Android 8.0 及以上｜JDK 17 + Android SDK 35 构建"
+        $out = "> 当前版本 **v$Version**｜支持 Android 8.0 及以上｜JDK 21 + Android SDK 37 构建"
         if ($hl) { $out += "`n`n$hl" }
         $out
     },
@@ -140,5 +143,41 @@ if (-not $NoRelease) {
     Write-Host "==> GitHub Release v$Version 已创建（APK + 更新记录）"
 }
 
+# ---- 9. 自有更新源：APK + update.json（应用内检查更新读取）----
+$dlDir = Join-Path $root "website\downloads"
+New-Item -ItemType Directory -Force -Path $dlDir | Out-Null
+$apkName = "buguake-v$Version.apk"
+$destApk = Join-Path $dlDir $apkName
+Copy-Item $apkPath $destApk -Force
+$hash = (Get-FileHash $destApk -Algorithm SHA256).Hash.ToLower()
+$size = (Get-Item $destApk).Length
+$manifest = [ordered]@{
+    versionCode = $newCode
+    versionName = $Version
+    apkUrl = "https://schedule.saltfish.top/downloads/$apkName"
+    sha256 = $hash
+    size = $size
+    publishedAt = (Get-Date).ToString("yyyy-MM-ddTHH:mm:sszzz")
+    notes = ($Notes -join "`n")
+}
+$manifestPath = Join-Path $dlDir "update.json"
+[System.IO.File]::WriteAllText(
+    $manifestPath,
+    ($manifest | ConvertTo-Json -Depth 4),
+    [System.Text.UTF8Encoding]::new($false)
+)
+Write-Host "==> 自有更新源：$apkName（$([math]::Round($size / 1MB, 2)) MB）+ update.json"
+
+# ---- 10. 可选：发布官网到 Cloudflare Pages ----
+if ($Deploy) {
+    $deployScript = Join-Path $root "website\tools\deploy.ps1"
+    & $deployScript
+    if ($LASTEXITCODE -ne 0) { throw "deploy.ps1 失败（exit $LASTEXITCODE）" }
+    Write-Host "==> 已部署到 https://schedule.saltfish.top/downloads/update.json"
+}
+
 Write-Host "`n发版完成：v$Version（versionCode $newCode）" -ForegroundColor Green
 Write-Host "提示：手机端可在「我的 → 检查更新」验证新版本可被发现。"
+if (-not $Deploy) {
+    Write-Host "      未发布官网：先在 website/downloads/ 确认 APK 与 update.json，再执行 website/tools/deploy.ps1（或带 -Deploy 重新发版）" -ForegroundColor Yellow
+}

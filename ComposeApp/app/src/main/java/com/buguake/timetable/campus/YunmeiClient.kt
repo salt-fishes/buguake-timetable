@@ -1,6 +1,10 @@
 package com.buguake.timetable.campus
 
+import kotlinx.coroutines.CancellationException
 import java.security.MessageDigest
+
+/** 云莓接口的表单 POST 通道（实现见 `CampusHttp.kt` 的 `httpPost`）。 */
+typealias YunmeiPost = suspend (url: String, form: Map<String, String>, headers: Map<String, String>) -> String
 
 /**
  * 云莓智能第三方协议客户端（宿舍蓝牙门锁开门）。
@@ -45,7 +49,7 @@ data class YmSession(
 }
 
 class YunmeiClient(
-    private val post: suspend (url: String, form: Map<String, String>, headers: Map<String, String>) -> String,
+    private val post: YunmeiPost,
 ) {
     var session: YmSession? = null
     var school: YmSchool? = null
@@ -185,6 +189,107 @@ class YunmeiClient(
                 )
             }.getOrNull()
         }
+    }
+}
+
+/**
+ * 云莓账号的免登录接口：短信验证码、注册、找回密码。
+ *
+ * 参数与校验规则提取自官方「云莓智能」4.2.2（uni-app）的 login 页面，
+ * 与登录共用同一个 base 服务；接口为第三方逆向所得，可能随官方更新失效。
+ */
+object YunmeiAuth {
+
+    /** 官方验证码为 6 位数字；重发间隔由服务端控制，客户端只做 60 秒倒计时。 */
+    const val CODE_LENGTH = 6
+
+    /** 官方 newLogin 页的密码正则：8-16 位，同时含数字、小写、大写字母。 */
+    private val PASSWORD_RULE = Regex("^(?=.*[0-9])(?=.*[a-z])(?=.*[A-Z])[0-9a-zA-Z]{8,16}$")
+
+    /** 发码：POST /phonecode/pub/getcode（注册与找回密码共用）。返回服务端提示语。 */
+    suspend fun sendCode(tel: String, post: YunmeiPost): String =
+        call(post, "/phonecode/pub/getcode", mapOf("tel" to tel.trim()))
+
+    /** 注册：POST /loginuser/pub/reg。密码按官方做法传 MD5。返回服务端提示语。 */
+    suspend fun register(
+        tel: String,
+        realName: String,
+        code: String,
+        password: String,
+        post: YunmeiPost,
+    ): String = call(
+        post,
+        "/loginuser/pub/reg",
+        mapOf(
+            "userTel" to tel.trim(),
+            "realName" to realName.trim(),
+            "loginValidCode" to code.trim(),
+            "userPwd" to YunmeiClient.md5(password),
+        ),
+    )
+
+    /** 找回密码：POST /loginuser/pub/findpwd。返回服务端提示语。 */
+    suspend fun resetPassword(
+        tel: String,
+        code: String,
+        newPassword: String,
+        post: YunmeiPost,
+    ): String = call(
+        post,
+        "/loginuser/pub/findpwd",
+        mapOf(
+            "userTel" to tel.trim(),
+            "loginValidCode" to code.trim(),
+            "userPwd" to YunmeiClient.md5(newPassword),
+        ),
+    )
+
+    // ---- 客户端校验：文案与官方页面一致，避免明显无效的请求真发出去 ----
+
+    fun phoneError(tel: String): String? = when {
+        tel.isBlank() -> "请输入手机号"
+        tel.length != 11 || tel.any { !it.isDigit() } -> "请输入正确的手机号"
+        else -> null
+    }
+
+    fun nameError(realName: String): String? =
+        if (realName.isBlank()) "请输入姓名" else null
+
+    fun codeError(code: String): String? = when {
+        code.isBlank() -> "请输入短信验证码"
+        code.length != CODE_LENGTH || code.any { !it.isDigit() } -> "验证码为 6 位数字"
+        else -> null
+    }
+
+    fun passwordError(password: String): String? = when {
+        password.isBlank() -> "请输入密码"
+        !PASSWORD_RULE.matches(password) -> "密码需 8-16 位，且同时包含数字、大写和小写字母"
+        else -> null
+    }
+
+    fun confirmError(password: String, confirm: String): String? =
+        if (confirm != password) "两次输入的密码不一致" else null
+
+    /**
+     * 统一发请求并解包 `{success, msg}`：
+     * success=false 时把服务端 msg 原样抛给 UI（如「验证码无效」「手机号已注册」）。
+     */
+    private suspend fun call(post: YunmeiPost, path: String, form: Map<String, String>): String {
+        val body = try {
+            post(YunmeiClient.BASE_URL.trimEnd('/') + path, form, emptyMap())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: YunmeiException) {
+            throw e
+        } catch (e: Throwable) {
+            throw YunmeiNetworkException("网络请求失败：${e.message ?: "连接异常"}")
+        }
+        val json = runCatching { org.json.JSONObject(body) }
+            .getOrElse { throw YunmeiException("响应解析失败") }
+        if (!json.optBoolean("success", false)) {
+            throw YunmeiException(json.optString("msg").ifBlank { "操作失败，请稍后重试" })
+        }
+        return json.optString("msg")
     }
 }
 

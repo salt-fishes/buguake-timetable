@@ -35,6 +35,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.buguake.timetable.ui.theme.ThemeColorSeed
@@ -166,6 +170,24 @@ private fun ColorDisc(
                 Modifier
                     .size(discSize)
                     .onSizeChanged { size = it }
+                    // 读屏可操作：色相/饱和度提供自定义增减动作，明暗由下方 Slider 调整
+                    .semantics {
+                        contentDescription = "$label 色盘（色相 ${hue.toInt()}°，饱和度 ${(saturation * 100).toInt()}%）"
+                        customActions = listOf(
+                            CustomAccessibilityAction("色相增加") {
+                                onChange(hsvToColor((hue + 15f) % 360f, saturation, value)); true
+                            },
+                            CustomAccessibilityAction("色相减少") {
+                                onChange(hsvToColor((hue - 15f + 360f) % 360f, saturation, value)); true
+                            },
+                            CustomAccessibilityAction("饱和度增加") {
+                                onChange(hsvToColor(hue, (saturation + 0.1f).coerceAtMost(1f), value)); true
+                            },
+                            CustomAccessibilityAction("饱和度减少") {
+                                onChange(hsvToColor(hue, (saturation - 0.1f).coerceAtLeast(0f), value)); true
+                            },
+                        )
+                    }
                     .pointerInput(Unit) {
                         fun pick(pos: Offset) {
                             val w = size.width.toFloat()

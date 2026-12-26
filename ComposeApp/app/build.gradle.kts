@@ -3,7 +3,6 @@ import java.io.FileInputStream
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
 }
@@ -20,13 +19,16 @@ val hasSigning = keystoreProps.getProperty("storeFile") != null
 
 android {
     namespace = "com.buguake.timetable"
-    compileSdk = 35
-    buildToolsVersion = "34.0.0"
+    compileSdk = 37
+    buildToolsVersion = "37.0.0"
 
     defaultConfig {
         applicationId = "com.buguake.timetable"
         minSdk = 26
-        targetSdk = 34
+        // targetSdk 36：满足 Google Play 自 2026-08-31 起的提交要求（API 36+），
+        // 同时使 Android 15+ 的强制 edge-to-edge 生效（对应金标联盟「Android 15 及以上」方案）。
+        // 依赖 enableEdgeToEdge()：布局延伸 + 导航条背景透明已在 MainActivity 开启。
+        targetSdk = 37
         versionCode = 11
         versionName = "1.6.1"
 
@@ -73,14 +75,9 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
     }
-
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
     buildFeatures {
         compose = true
         // BuildConfig.VERSION_NAME：关于页/设置页统一读取，避免多处硬编码漂移

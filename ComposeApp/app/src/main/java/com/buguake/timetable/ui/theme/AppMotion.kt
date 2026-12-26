@@ -68,6 +68,18 @@ object AppMotion {
         if (enabled) spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium) else snap()
 
     /**
+     * 按压形变 X：过冲稍大，负责「歪一下」。
+     * 与 [squishY] 分头收尾（两者阻尼不同），在 3% 量级上制造「手作感」；
+     * 等比缩放会像「整块被压扁」，不是贴纸被手指按住的样子。
+     */
+    fun <T> squishX(): FiniteAnimationSpec<T> =
+        if (enabled) spring(dampingRatio = 0.60f, stiffness = Spring.StiffnessMedium) else snap()
+
+    /** 按压形变 Y：收尾略快，与 X 错拍。 */
+    fun <T> squishY(): FiniteAnimationSpec<T> =
+        if (enabled) spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium) else snap()
+
+    /**
      * 主题揭示：全屏圆形遮罩的扩张时长。比常规淡切长一点，
      * 让「新主题从触点长出来」这件事看得清（短到 200ms 就只剩"闪一下"）。
      */

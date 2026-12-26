@@ -9,6 +9,8 @@ import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelUuid
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -102,7 +104,11 @@ class BleUnlocker(private val context: Context) {
         try {
             setPhase("写入开门指令…")
             val ok = withTimeoutOrNull(12_000) { written.await() }
-            if (ok == null) throw YunmeiException("开门超时，请靠近宿舍门重试")
+            if (ok == null) {
+                val error = YunmeiException("开门超时，请靠近宿舍门重试")
+                written.completeExceptionally(error)
+                throw error
+            }
             // 留出门锁执行时间，随后断开
             delay(600)
         } finally {
@@ -167,9 +173,15 @@ class BleUnlocker(private val context: Context) {
         lock: YmLock,
         written: CompletableDeferred<Unit>,
     ): BluetoothGatt = device.connectGatt(context, false, object : BluetoothGattCallback() {
+        private val mainHandler = Handler(Looper.getMainLooper())
+        private var chunks: List<ByteArray> = emptyList()
+        private var chunkIndex = 0
+
         private fun fail(message: String) {
+            mainHandler.removeCallbacksAndMessages(null)
+            if (written.isCompleted) return
             setPhase(message)
-            if (!written.isCompleted) written.completeExceptionally(YunmeiException(message))
+            written.completeExceptionally(YunmeiException(message))
         }
 
         @SuppressLint("MissingPermission")
@@ -177,7 +189,7 @@ class BleUnlocker(private val context: Context) {
             when (newState) {
                 BluetoothProfile.STATE_CONNECTED -> gatt.discoverServices()
                 BluetoothProfile.STATE_DISCONNECTED -> {
-                    if (!written.isCompleted) fail("连接已断开")
+                    fail("连接已断开")
                     gatt.close()
                 }
             }
@@ -208,12 +220,25 @@ class BleUnlocker(private val context: Context) {
         }
 
         override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
-            if (status == BluetoothGatt.GATT_SUCCESS) {
+            if (written.isCompleted) return
+            if (status != BluetoothGatt.GATT_SUCCESS) {
+                android.util.Log.w(
+                    "WebImport",
+                    "写开门指令失败：第 ${chunkIndex + 1}/${chunks.size} 包，状态 $status",
+                )
+                fail("指令写入失败（状态 $status）")
+                return
+            }
+            chunkIndex++
+            if (chunkIndex >= chunks.size) {
                 setPhase("开门完成")
                 written.complete(Unit)
-            } else {
-                fail("指令写入失败（状态 $status）")
+                return
             }
+            // 官方客户端在每包成功回调后等 100ms，再发下一包。
+            mainHandler.postDelayed({
+                if (!written.isCompleted) writeNextChunk(gatt, characteristic)
+            }, BLE_CHUNK_INTERVAL_MS)
         }
 
         override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
@@ -225,15 +250,27 @@ class BleUnlocker(private val context: Context) {
 
         @SuppressLint("MissingPermission")
         private fun writeCommand(gatt: BluetoothGatt, writeChar: BluetoothGattCharacteristic) {
-            val payload = buildUnlockPayload(lock.secret)
+            chunks = splitBleCommand(buildUnlockPayload(lock.secret))
+            chunkIndex = 0
+            writeNextChunk(gatt, writeChar)
+        }
+
+        /** 按官方客户端做法：20 字节一包，等上一包成功回调后再发下一包。 */
+        @SuppressLint("MissingPermission")
+        private fun writeNextChunk(gatt: BluetoothGatt, writeChar: BluetoothGattCharacteristic) {
+            val chunk = chunks.getOrNull(chunkIndex) ?: return
+            android.util.Log.i(
+                "WebImport",
+                "写开门指令：第 ${chunkIndex + 1}/${chunks.size} 包，${chunk.size} 字节",
+            )
             val ok: Boolean = if (android.os.Build.VERSION.SDK_INT >= 33) {
-                gatt.writeCharacteristic(writeChar, payload, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) ==
+                gatt.writeCharacteristic(writeChar, chunk, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) ==
                     BluetoothGatt.GATT_SUCCESS
             } else {
                 @Suppress("DEPRECATION")
                 run {
                     writeChar.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-                    writeChar.value = payload
+                    writeChar.value = chunk
                     gatt.writeCharacteristic(writeChar)
                 }
             }
@@ -260,4 +297,19 @@ class BleUnlocker(private val context: Context) {
         out.write(0xA7)
         return out.toByteArray()
     }
+}
+
+/** 官方客户端固定按 20 字节一包发送；部分门锁特征值缓冲区只有 20 字节。 */
+internal const val BLE_CHUNK_SIZE = 20
+
+/** 官方客户端在每包成功回调后等 100ms，给门锁固件留出处理时间。 */
+private const val BLE_CHUNK_INTERVAL_MS = 100L
+
+/** 把完整开门指令切成 20 字节一包；末包不足 20 字节也照发。 */
+internal fun splitBleCommand(
+    payload: ByteArray,
+    chunkSize: Int = BLE_CHUNK_SIZE,
+): List<ByteArray> {
+    require(chunkSize > 0) { "chunkSize must be positive" }
+    return payload.toList().chunked(chunkSize).map { it.toByteArray() }
 }

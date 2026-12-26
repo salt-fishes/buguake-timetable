@@ -1,27 +1,30 @@
 package com.buguake.timetable.ui.today
 
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,25 +36,42 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.buguake.timetable.data.EntryWithCourse
 import com.buguake.timetable.data.ScheduleSettings
 import com.buguake.timetable.data.TimeUtils
+import com.buguake.timetable.data.WEEKDAY_FULL_NAMES
 import com.buguake.timetable.data.WeekCalculator
 import com.buguake.timetable.ui.theme.AppMotion
+import com.buguake.timetable.ui.theme.RollingNumber
+import com.buguake.timetable.ui.theme.SketchAdd
+import com.buguake.timetable.ui.theme.SketchCalendar
+import com.buguake.timetable.ui.theme.SketchSend
+import com.buguake.timetable.ui.theme.StickerBadge
+import com.buguake.timetable.ui.theme.StickerButton
+import com.buguake.timetable.ui.theme.StickerButtonVariant
+import com.buguake.timetable.ui.theme.StickerCard
+import com.buguake.timetable.ui.theme.StickerIconTile
+import com.buguake.timetable.ui.theme.animateFadeAlpha
+import com.buguake.timetable.ui.theme.courseBlockColors
+import com.buguake.timetable.ui.theme.rememberNowMinute
+import com.buguake.timetable.ui.theme.stickerBorderColor
 import java.time.LocalDate
 import java.time.LocalTime
 
-private val DAY_NAMES = listOf("星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日")
 
-/** 今日页：正在上课 Hero 卡 + 下一节课 + 今日时间轴。 */
-@OptIn(ExperimentalFoundationApi::class)
+/** 今日页：本周进度 Hero 贴纸卡 + 下一节课倒计时 + 今日课程贴纸时间轴。 */
 @Composable
 fun TodayScreen(
     entries: List<EntryWithCourse>,
     settings: ScheduleSettings,
-    glass: Boolean = false,
+    onCourseClick: (EntryWithCourse) -> Unit = {},
+    onImportClick: () -> Unit = {},
+    onAddClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val today = remember { LocalDate.now() }
@@ -63,7 +83,16 @@ fun TodayScreen(
             .filter { it.dayOfWeek == today.dayOfWeek.value && it.isInWeek(currentWeek) }
             .sortedBy { it.minutesOfDay(settings.sectionTimes)?.first ?: 99 * 60 }
     }
-    val now = com.buguake.timetable.ui.theme.rememberNowMinute()  // 每分钟自动更新
+    val tomorrow = remember(today) { today.plusDays(1) }
+    val tomorrowWeek = remember(settings.semesterStart, tomorrow) {
+        WeekCalculator.currentWeek(settings.semesterStartDate, tomorrow)
+    }
+    val tomorrowEntries = remember(entries, tomorrowWeek, tomorrow, settings.sectionTimes) {
+        entries
+            .filter { it.dayOfWeek == tomorrow.dayOfWeek.value && it.isInWeek(tomorrowWeek) }
+            .sortedBy { it.minutesOfDay(settings.sectionTimes)?.first ?: 99 * 60 }
+    }
+    val now = rememberNowMinute()  // 每分钟自动更新
     val nowMinutes = now.hour * 60 + now.minute
 
     val ongoing = todayEntries.firstOrNull { e ->
@@ -78,30 +107,62 @@ fun TodayScreen(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 104.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 104.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        // ---- 页头：日期大字 + 星期副行 + 周次贴纸徽章 ----
         item {
-            Text(
-                "${today.monthValue} 月 ${today.dayOfMonth} 日 · ${DAY_NAMES[today.dayOfWeek.value - 1]}",
-                style = MaterialTheme.typography.titleLarge,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "${today.monthValue} 月 ${today.dayOfMonth} 日",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        WEEKDAY_FULL_NAMES[today.dayOfWeek.value - 1],
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+                if (currentWeek >= 1) {
+                    StickerBadge("第 $currentWeek 周")
+                } else {
+                    StickerBadge("未开学")
+                }
+            }
         }
 
         when {
-            todayEntries.isEmpty() -> item {
-                // 空态：淡入 + 上滑入场
+            // 还没有任何课程：引导导入 / 手动添加，而不是冷冰冰的「今天没有课」
+            entries.isEmpty() -> item {
                 var shown by remember { mutableStateOf(false) }
                 LaunchedEffect(Unit) { shown = true }
                 androidx.compose.animation.AnimatedVisibility(
                     visible = shown,
-                    enter = androidx.compose.animation.fadeIn(AppMotion.effects()) +
-                        androidx.compose.animation.slideInVertically(AppMotion.spatial()) { it / 10 },
+                    enter = fadeIn(AppMotion.effects()) +
+                        slideInVertically(AppMotion.spatial()) { it / 10 },
                 ) {
-                    Box(Modifier.fillMaxWidth().padding(top = 64.dp), contentAlignment = Alignment.Center) {
-                        Text("今日无课", style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    NoTimetableCard(onImportClick = onImportClick, onAddClick = onAddClick)
+                }
+            }
+            todayEntries.isEmpty() -> item {
+                var shown by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) { shown = true }
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = shown,
+                    enter = fadeIn(AppMotion.effects()) +
+                        slideInVertically(AppMotion.spatial()) { it / 10 },
+                ) {
+                    EmptyTodayCard(
+                        tomorrowLabel = WEEKDAY_FULL_NAMES[tomorrow.dayOfWeek.value - 1],
+                        tomorrowEntries = tomorrowEntries,
+                        settings = settings,
+                    )
                 }
             }
             else -> {
@@ -112,27 +173,24 @@ fun TodayScreen(
                         transitionSpec = {
                             val move = AppMotion.spatial<androidx.compose.ui.unit.IntOffset>()
                             if (targetState != null && initialState == null) {
-                                (androidx.compose.animation.slideInVertically(move) { it / 3 } +
-                                    androidx.compose.animation.fadeIn(AppMotion.effectsFast()))
-                                    .togetherWith(androidx.compose.animation.fadeOut(AppMotion.effectsFast()))
+                                (slideInVertically(move) { it / 3 } + fadeIn(AppMotion.effectsFast()))
+                                    .togetherWith(fadeOut(AppMotion.effectsFast()))
                             } else if (targetState == null) {
-                                (androidx.compose.animation.fadeIn(AppMotion.effectsFast()))
-                                    .togetherWith(
-                                        androidx.compose.animation.slideOutVertically(move) { -it / 3 } +
-                                            androidx.compose.animation.fadeOut(AppMotion.effectsFast())
-                                    )
+                                fadeIn(AppMotion.effectsFast()).togetherWith(
+                                    slideOutVertically(move) { -it / 3 } +
+                                        fadeOut(AppMotion.effectsFast())
+                                )
                             } else {
-                                (androidx.compose.animation.slideInHorizontally(move) { it / 4 } +
-                                    androidx.compose.animation.fadeIn(AppMotion.effectsFast()))
+                                (slideInHorizontally(move) { it / 4 } + fadeIn(AppMotion.effectsFast()))
                                     .togetherWith(
-                                        androidx.compose.animation.slideOutHorizontally(move) { -it / 4 } +
-                                            androidx.compose.animation.fadeOut(AppMotion.effectsFast())
+                                        slideOutHorizontally(move) { -it / 4 } +
+                                            fadeOut(AppMotion.effectsFast())
                                     )
                             }
                         },
                         label = "ongoingHero",
                     ) { e ->
-                        e?.let { OngoingCard(it, settings, nowMinutes, glass) }
+                        e?.let { OngoingCard(it, settings, nowMinutes, onClick = { onCourseClick(it) }) }
                     }
                 }
                 item {
@@ -141,18 +199,17 @@ fun TodayScreen(
                         transitionSpec = {
                             val move = AppMotion.spatial<androidx.compose.ui.unit.IntOffset>()
                             if (targetState != null && initialState == null) {
-                                (androidx.compose.animation.slideInVertically(move) { it / 3 } +
-                                    androidx.compose.animation.fadeIn(AppMotion.effectsFast()))
-                                    .togetherWith(androidx.compose.animation.fadeOut(AppMotion.effectsFast()))
+                                (slideInVertically(move) { it / 3 } + fadeIn(AppMotion.effectsFast()))
+                                    .togetherWith(fadeOut(AppMotion.effectsFast()))
                             } else if (targetState == null) {
-                                (androidx.compose.animation.fadeIn(AppMotion.effectsFast()))
-                                    .togetherWith(androidx.compose.animation.fadeOut(AppMotion.effectsFast()))
+                                fadeIn(AppMotion.effectsFast()).togetherWith(
+                                    fadeOut(AppMotion.effectsFast())
+                                )
                             } else {
-                                (androidx.compose.animation.slideInHorizontally(move) { it / 4 } +
-                                    androidx.compose.animation.fadeIn(AppMotion.effectsFast()))
+                                (slideInHorizontally(move) { it / 4 } + fadeIn(AppMotion.effectsFast()))
                                     .togetherWith(
-                                        androidx.compose.animation.slideOutHorizontally(move) { -it / 4 } +
-                                            androidx.compose.animation.fadeOut(AppMotion.effectsFast())
+                                        slideOutHorizontally(move) { -it / 4 } +
+                                            fadeOut(AppMotion.effectsFast())
                                     )
                             }
                         },
@@ -160,33 +217,173 @@ fun TodayScreen(
                     ) { e ->
                         e?.let { n ->
                             if (ongoing == null || ongoing.entryId != n.entryId) {
-                                NextCard(n, settings, nowMinutes, glass)
+                                NextCard(n, settings, nowMinutes, onClick = { onCourseClick(n) })
                             }
                         }
                     }
                 }
                 item {
-                    Text(
-                        "今日课程",
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(top = 8.dp),
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
+                    ) {
+                        Box(
+                            Modifier
+                                .width(5.dp)
+                                .height(18.dp)
+                                .clip(RoundedCornerShape(99.dp))
+                                .background(com.buguake.timetable.ui.theme.Highlight)
+                                .border(1.5.dp, stickerBorderColor(), RoundedCornerShape(99.dp))
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "今日课程",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "${todayEntries.size} 节",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                items(todayEntries, key = { it.entryId }) { e ->
+                    TimelineCard(
+                        e = e,
+                        settings = settings,
+                        nowMinutes = nowMinutes,
+                        onClick = { onCourseClick(e) },
+                        modifier = Modifier.animateItem(),
                     )
                 }
-                if (glass) {
-                    // 玻璃模式：整段时间轴收进单层玻璃面，避免玻璃上叠玻璃
-                    item {
-                        com.buguake.timetable.ui.theme.GlassSurface(Modifier.fillMaxWidth()) {
-                            Column {
-                                todayEntries.forEach { e ->
-                                    TimelineItem(e, settings, nowMinutes, transparent = true)
-                                }
-                            }
-                        }
-                    }
+            }
+        }
+    }
+}
+
+/** 首次无课表：引导导入教务课表或手动添加第一门课。 */
+@Composable
+private fun NoTimetableCard(
+    onImportClick: () -> Unit,
+    onAddClick: () -> Unit,
+) {
+    StickerCard(
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        shadowOffset = 4.dp,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+            val (tileBg, tileFg) = courseBlockColors(0, dark)
+            StickerIconTile(
+                icon = SketchCalendar,
+                containerColor = tileBg,
+                contentColor = tileFg,
+                size = 62.dp,
+            )
+            Spacer(Modifier.height(14.dp))
+            Text(
+                "还没有课表",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "导入教务课表，或先手动添加第一门课",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(18.dp))
+            StickerButton(
+                text = "导入课表",
+                onClick = onImportClick,
+                icon = SketchSend,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(10.dp))
+            StickerButton(
+                text = "手动添加课程",
+                onClick = onAddClick,
+                icon = SketchAdd,
+                variant = StickerButtonVariant.Secondary,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+/** 今日无课空态：贴纸卡片 + 明日预告。 */
+@Composable
+private fun EmptyTodayCard(
+    tomorrowLabel: String,
+    tomorrowEntries: List<EntryWithCourse>,
+    settings: ScheduleSettings,
+) {
+    StickerCard(
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        shadowOffset = 3.dp,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            val (tileBg, tileFg) = courseBlockColors(0, MaterialTheme.colorScheme.surface.luminance() < 0.5f)
+            StickerIconTile(
+                icon = SketchCalendar,
+                containerColor = tileBg,
+                contentColor = tileFg,
+                size = 58.dp,
+            )
+            Spacer(Modifier.height(14.dp))
+            Text(
+                "今天没有课",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "好好休息，或者安排点自己的事",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(16.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .border(1.5.dp, stickerBorderColor(), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+            ) {
+                Text(
+                    "明天 · $tomorrowLabel",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(Modifier.height(4.dp))
+                val first = tomorrowEntries.firstOrNull()
+                if (first != null) {
+                    val span = first.minutesOfDay(settings.sectionTimes)
+                    val start = span?.let { TimeUtils.hm(LocalTime.of(it.first / 60, it.first % 60)) }
+                    Text(
+                        buildString {
+                            append("有 ${tomorrowEntries.size} 节课，第一节 ")
+                            append(first.courseName)
+                            if (start != null) append(" $start 开始")
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                 } else {
-                    items(todayEntries, key = { it.entryId }) { e ->
-                        TimelineItem(e, settings, nowMinutes, modifier = Modifier.animateItem())
-                    }
+                    Text(
+                        "明天也没有课",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
@@ -194,36 +391,43 @@ fun TodayScreen(
 }
 
 @Composable
-private fun colorFor(entry: EntryWithCourse): androidx.compose.ui.graphics.Color =
-    when (((entry.colorIndex % 3) + 3) % 3) {
-        0 -> MaterialTheme.colorScheme.primary
-        1 -> MaterialTheme.colorScheme.secondary
-        else -> MaterialTheme.colorScheme.tertiary
-    }
-
-@Composable
 private fun OngoingCard(
     e: EntryWithCourse,
     settings: ScheduleSettings,
     nowMinutes: Int,
-    glass: Boolean,
+    onClick: () -> Unit,
 ) {
-    val cs = MaterialTheme.colorScheme
-    val body: @Composable () -> Unit = {
-        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val (container, onContainer) = courseBlockColors(e.colorIndex, dark)
+    val span = e.minutesOfDay(settings.sectionTimes)
+    StickerCard(
+        modifier = Modifier.fillMaxWidth(),
+        containerColor = container,
+        shadowOffset = 4.dp,
+        onClick = onClick,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(10.dp).background(colorFor(e), CircleShape)
-                )
-                Spacer(Modifier.size(8.dp))
-                Text("正在上课", style = MaterialTheme.typography.labelLarge,
-                    color = if (glass) cs.primary else cs.onPrimaryContainer)
+                StickerBadge("正在上课")
+                Spacer(Modifier.weight(1f))
+                if (span != null) {
+                    Text(
+                        "${TimeUtils.hm(LocalTime.of(span.first / 60, span.first % 60))} – " +
+                            TimeUtils.hm(LocalTime.of(span.second / 60, span.second % 60)),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = onContainer.copy(alpha = 0.85f),
+                    )
+                }
             }
+            Spacer(Modifier.height(10.dp))
             Text(
                 e.courseName,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(top = 6.dp),
+                color = onContainer,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 buildString {
@@ -231,56 +435,57 @@ private fun OngoingCard(
                     if (e.teacher.isNotBlank()) append(" · ").append(e.teacher)
                 },
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (glass) cs.onSurfaceVariant else cs.onPrimaryContainer.copy(alpha = 0.75f),
+                color = onContainer.copy(alpha = 0.85f),
+                modifier = Modifier.padding(top = 2.dp),
             )
-            val span = e.minutesOfDay(settings.sectionTimes)
             if (span != null) {
                 val fraction = ((nowMinutes - span.first).toFloat() / (span.second - span.first))
                     .coerceIn(0f, 1f)
-                // 进度条平滑流动，剩余分钟数字滚动，不再逐帧跳变。
-                // 用单调规格而非弹簧：弹簧会瞬时冲过 100% 再回落，进度不该出现这种"课时变长"的错觉
+                // 进度条平滑流动，剩余分钟数字滚动；单调规格禁止弹簧冲过 100%
                 val animatedFraction by androidx.compose.animation.core.animateFloatAsState(
                     targetValue = fraction,
                     animationSpec = AppMotion.monotonic(),
                     label = "classProgress",
                 )
-                LinearProgressIndicator(
-                    progress = { animatedFraction },
-                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                    color = cs.primary,
-                    trackColor = cs.primaryContainer,
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 14.dp)
+                        .height(10.dp)
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(onContainer.copy(alpha = 0.18f)),
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth(animatedFraction)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(onContainer),
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(top = 6.dp),
+                ) {
                     Text(
                         "还剩 ",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (glass) cs.onSurfaceVariant else cs.onPrimaryContainer.copy(alpha = 0.7f),
-                        modifier = Modifier.padding(top = 4.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = onContainer.copy(alpha = 0.85f),
                     )
-                    com.buguake.timetable.ui.theme.RollingNumber(
+                    RollingNumber(
                         value = (span.second - nowMinutes).coerceAtLeast(0),
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        color = if (glass) cs.onSurfaceVariant else cs.onPrimaryContainer.copy(alpha = 0.7f),
-                        modifier = Modifier.padding(top = 4.dp),
+                        color = onContainer,
                     )
                     Text(
                         " 分钟 · ${TimeUtils.hm(LocalTime.of(span.second / 60, span.second % 60))} 下课",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (glass) cs.onSurfaceVariant else cs.onPrimaryContainer.copy(alpha = 0.7f),
-                        modifier = Modifier.padding(top = 4.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = onContainer.copy(alpha = 0.85f),
                     )
                 }
             }
         }
-    }
-    if (glass) {
-        com.buguake.timetable.ui.theme.GlassSurface(Modifier.fillMaxWidth()) { body() }
-    } else {
-        Card(
-            colors = CardDefaults.cardColors(containerColor = cs.primaryContainer),
-            shape = MaterialTheme.shapes.large,
-        ) { body() }
     }
 }
 
@@ -289,103 +494,160 @@ private fun NextCard(
     e: EntryWithCourse,
     settings: ScheduleSettings,
     nowMinutes: Int,
-    glass: Boolean,
+    onClick: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     val sM = e.minutesOfDay(settings.sectionTimes)?.first ?: 24 * 60
-    val body: @Composable () -> Unit = {
+    val dark = cs.surface.luminance() < 0.5f
+    val (tileBg, tileFg) = courseBlockColors(e.colorIndex, dark)
+    StickerCard(
+        modifier = Modifier.fillMaxWidth(),
+        shadowOffset = 3.dp,
+        onClick = onClick,
+    ) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(10.dp).background(colorFor(e), CircleShape))
-                Spacer(Modifier.size(8.dp))
-                Text("下一节课", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+                Text(
+                    "下一节课",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = cs.onSurfaceVariant,
+                )
                 Spacer(Modifier.weight(1f))
                 if (sM > nowMinutes) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        com.buguake.timetable.ui.theme.RollingNumber(
-                            value = sM - nowMinutes,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = cs.primary,
-                        )
-                        Text(
-                            " 分钟后",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = cs.primary,
-                        )
-                    }
+                    StickerBadge("${sM - nowMinutes} 分钟后")
                 }
             }
-            Text(e.courseName, style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(top = 6.dp))
-            Text(
-                buildString {
-                    append(sectionLabel(e)).append(" · ").append(e.shortLocation.ifBlank { "未排地点" })
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = cs.onSurfaceVariant,
-            )
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // 课程首字贴纸块：与课表课程块同色
+                val tileShape = RoundedCornerShape(10.dp)
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(tileShape)
+                        .background(tileBg)
+                        .border(1.5.dp, stickerBorderColor(), tileShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        e.courseName.take(1),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = tileFg,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        e.courseName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        buildString {
+                            append(sectionLabel(e)).append(" · ")
+                            append(e.shortLocation.ifBlank { "未排地点" })
+                            if (e.teacher.isNotBlank()) append(" · ").append(e.teacher)
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
-    }
-    if (glass) {
-        com.buguake.timetable.ui.theme.GlassSurface(Modifier.fillMaxWidth()) { body() }
-    } else {
-        Card(
-            colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerLow),
-            shape = MaterialTheme.shapes.large,
-        ) { body() }
     }
 }
 
 @Composable
-private fun TimelineItem(
+private fun TimelineCard(
     e: EntryWithCourse,
     settings: ScheduleSettings,
     nowMinutes: Int,
-    transparent: Boolean = false,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val cs = MaterialTheme.colorScheme
     val span = e.minutesOfDay(settings.sectionTimes)
     val endMinutes = span?.second ?: 0
     val finished = span != null && nowMinutes > endMinutes
-    ListItem(
-        colors = if (transparent) ListItemDefaults.colors(
-            containerColor = androidx.compose.ui.graphics.Color.Transparent
-        ) else ListItemDefaults.colors(),
-        leadingContent = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val (container, onContainer) = courseBlockColors(e.colorIndex, dark)
+    StickerCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .alpha(animateFadeAlpha(if (finished) 0.55f else 1f)),
+        containerColor = container,
+        shadowOffset = 2.dp,
+        onClick = onClick,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.width(48.dp),
+            ) {
                 span?.let {
-                    Text(TimeUtils.hm(LocalTime.of(it.first / 60, it.first % 60)),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Medium)
-                    Text(TimeUtils.hm(LocalTime.of(it.second / 60, it.second % 60)),
+                    Text(
+                        TimeUtils.hm(LocalTime.of(it.first / 60, it.first % 60)),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = onContainer,
+                    )
+                    Text(
+                        TimeUtils.hm(LocalTime.of(it.second / 60, it.second % 60)),
                         style = MaterialTheme.typography.labelSmall,
-                        color = cs.outline)
+                        color = onContainer.copy(alpha = 0.75f),
+                    )
                 }
             }
-        },
-        headlineContent = {
-            Text(
-                e.courseName,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Medium,
+            Box(
+                Modifier
+                    .padding(horizontal = 10.dp)
+                    .width(3.dp)
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(onContainer.copy(alpha = 0.35f))
             )
-        },
-        supportingContent = {
-            Text(
-                sectionLabel(e) + " · " + e.shortLocation.ifBlank { "未排地点" } +
-                    if (e.teacher.isNotBlank()) " · ${e.teacher}" else "",
-                style = MaterialTheme.typography.bodySmall,
-            )
-        },
-        trailingContent = {
-            Box(Modifier.size(10.dp).background(colorFor(e), CircleShape))
-        },
-        modifier = modifier.alpha(
-            com.buguake.timetable.ui.theme.animateFadeAlpha(if (finished) 0.55f else 1f)
-        ),
-    )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    e.courseName,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = onContainer,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    buildString {
+                        append(sectionLabel(e)).append(" · ")
+                        append(e.shortLocation.ifBlank { "未排地点" })
+                        if (e.teacher.isNotBlank()) append(" · ").append(e.teacher)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = onContainer.copy(alpha = 0.82f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (finished) {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "已结束",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = onContainer.copy(alpha = 0.8f),
+                )
+            }
+        }
+    }
 }
 
 private fun sectionLabel(e: EntryWithCourse): String =

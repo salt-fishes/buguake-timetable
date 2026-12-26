@@ -1,5 +1,6 @@
 package com.buguake.timetable.webimport.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -9,6 +10,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.buguake.timetable.ui.SystemPrompt
+import com.buguake.timetable.ui.theme.PageStepHost
 import com.buguake.timetable.ui.timetable.TimetableInfo
 import com.buguake.timetable.webimport.AdapterData
 import com.buguake.timetable.webimport.SchoolData
@@ -40,7 +42,6 @@ fun WebImportFlow(
     timetables: List<TimetableInfo>,
     defaultStartMillis: Long,
     defaultTotalWeeks: Int,
-    glass: Boolean = false,
     presetImportTableId: Long? = null,
     onClose: () -> Unit,
 ) {
@@ -62,30 +63,28 @@ fun WebImportFlow(
         loading = false
     }
 
-    // 选学校 → 选适配器 → 浏览器导入：深度缩放 + 淡切转场（方向随步骤深度变化）
-    androidx.compose.animation.AnimatedContent(
-        targetState = step,
-        transitionSpec = {
-            if (targetState.depth() > initialState.depth()) {
-                com.buguake.timetable.ui.theme.pageEnterCloser()
-                    .togetherWith(com.buguake.timetable.ui.theme.pageExitFurther())
-            } else {
-                com.buguake.timetable.ui.theme.pageEnterFurther()
-                    .togetherWith(com.buguake.timetable.ui.theme.pageExitCloser())
-            }
-        },
+    // 三级流程统一返回：浏览器 → 适配器 → 学校 → 关闭。
+    // 浏览器步骤由 ImportWebViewScreen 自己接管（先退 WebView 历史）；
+    // 学校/适配器步骤必须在这里逐级回退，否则系统返回会直接关掉整个导入流程。
+    fun goBack() {
+        when (val s = step) {
+            Step.School -> onClose()
+            is Step.Adapter -> step = Step.School
+            is Step.Browser -> step = Step.Adapter(s.school)
+        }
+    }
+
+    BackHandler(enabled = step !is Step.Browser) { goBack() }
+
+    // 选学校 → 选适配器 → 浏览器导入：统一走 PageStepHost（深度缩放 + 淡切 + 侧滑返回）
+    PageStepHost(
+        step = step,
+        depth = { it.depth() },
+        // 学校页也允许右滑直接关闭整个导入流程（与顶栏返回一致）
+        swipeBackEnabled = { true },
         label = "webImportStep",
+        onBack = { goBack() },
     ) { s ->
-        com.buguake.timetable.ui.theme.SwipeBackBox(
-            onBack = {
-                when (s) {
-                    is Step.Adapter -> step = Step.School
-                    is Step.Browser -> step = Step.Adapter(s.school)
-                    Step.School -> onClose()
-                }
-            },
-            enabled = true,
-        ) {
         when (s) {
             Step.School -> SchoolSelectionScreen(
             index = index,
@@ -94,7 +93,6 @@ fun WebImportFlow(
             onSelectSchool = { step = Step.Adapter(it) },
             onRefresh = { scope.launch { refreshIndex(force = true) } },
             onBack = onClose,
-            glass = glass,
         )
 
         is Step.Adapter -> AdapterSelectionScreen(
@@ -115,7 +113,6 @@ fun WebImportFlow(
                 }
             },
             onBack = { step = Step.School },
-            glass = glass,
         )
 
         is Step.Browser -> ImportWebViewScreen(
@@ -126,16 +123,15 @@ fun WebImportFlow(
             defaultStartMillis = defaultStartMillis,
             defaultTotalWeeks = defaultTotalWeeks,
             presetImportTableId = presetImportTableId,
-            glass = glass,
             onFinished = onClose,
             onBack = { step = Step.Adapter(s.school) },
         )
         }
-        }  // SwipeBackBox
     }
 
-    // 首次进入后台刷新索引（缓存优先展示，失败静默保留缓存）
+    // 每次进入都后台刷新索引：有缓存先展示缓存，拿到新版本后自动替换；
+    // 刷新失败时 refreshOrCached 静默回退缓存（此前只在无缓存时刷新，导致永远用旧索引）
     androidx.compose.runtime.LaunchedEffect(Unit) {
-        if (loading) refreshIndex(force = false)
+        refreshIndex(force = false)
     }
 }

@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <cache-path name="share" path="share/" />
+    <!-- 应用内更新：授权系统安装器读取下载好的 APK -->
+    <cache-path name="updates" path="updates/" />
 </paths>

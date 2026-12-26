@@ -6,15 +6,11 @@ import com.buguake.timetable.R
 import com.buguake.timetable.data.SettingsRepository
 
 /**
- * 小组件配色：深浅色 × 实色/玻璃 四变体。
+ * 小组件配色：贴纸设计系统亮 / 暗两套 token（与 App 内 Color.kt 同源）。
  *
  * RemoteViews 无法传 Drawable 对象，背景用 setBackgroundResource 在
- * 四个预置 drawable 间切换；文字色直接 setTextColor 程序化写入。
- * 深浅色跟随应用内深色模式设置（system/light/dark），玻璃跟随
- * 「磨砂玻璃风格」开关——小组件没有公开 API 模糊壁纸，玻璃变体用
- * 半透明 tint + 描边 + 顶部高光逼近应用内 GlassSurface 的观感，
- * 依赖启动器对半透明小组件的系统模糊（MagicOS/Pixel 等支持，不支持时
- * 由 tint 自身的 scrim 保底可读性）。
+ * 两个预置 drawable 间切换（实色贴纸面 + 墨线描边 + 16dp 圆角）；
+ * 文字色直接 setTextColor 程序化写入。深浅色跟随应用内深色模式设置（system/light/dark）。
  */
 object WidgetTheme {
 
@@ -26,14 +22,14 @@ object WidgetTheme {
         val accent: Int,
     )
 
-    // 亮色（与 Material 浅色 surface 对齐）
-    private const val L_PRIMARY = 0xFF1C1B1F.toInt()
-    private const val L_SECONDARY = 0xFF5B5962.toInt()
-    private const val L_ACCENT = 0xFF585992.toInt()
-    // 暗色
-    private const val D_PRIMARY = 0xFFE6E1E9.toInt()
-    private const val D_SECONDARY = 0xFF9A948F.toInt()
-    private const val D_ACCENT = 0xFFBFC2E8.toInt()
+    // 亮色：Ink #2D2A45 / InkDim #6B6685 / Brand #333464
+    private const val L_PRIMARY = 0xFF2D2A45.toInt()
+    private const val L_SECONDARY = 0xFF6B6685.toInt()
+    private const val L_ACCENT = 0xFF333464.toInt()
+    // 暗色：InkDark #E3DEE9 / InkDimDark #A9A3BE / DarkPrimary #C5C4F2
+    private const val D_PRIMARY = 0xFFE3DEE9.toInt()
+    private const val D_SECONDARY = 0xFFA9A3BE.toInt()
+    private const val D_ACCENT = 0xFFC5C4F2.toInt()
 
     fun resolve(context: Context): Palette {
         val settings = SettingsRepository.getInstance(context).current

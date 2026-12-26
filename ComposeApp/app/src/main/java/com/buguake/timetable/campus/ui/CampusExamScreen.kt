@@ -4,6 +4,7 @@ import com.buguake.timetable.ui.theme.*
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -16,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.luminance
 import com.buguake.timetable.ui.theme.AppMotion
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -40,111 +42,106 @@ private val FMT_EXAM_STAMP: DateTimeFormatter = DateTimeFormatter.ofPattern("M�
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CampusExamScreen(
-    glass: Boolean = false,
     bundle: CampusExamBundle?,
     onOpenSettings: () -> Unit,
     onBack: () -> Unit,
 ) {
     val exams = bundle?.exams.orEmpty()
+    var showInfo by remember { mutableStateOf(false) }
 
     BackHandler { onBack() }
 
-    Scaffold(
-        containerColor = if (glass) androidx.compose.ui.graphics.Color.Transparent
-        else MaterialTheme.colorScheme.surface,
-        topBar = {
-            TopAppBar(
-                title = { Text("考试安排") },
-                // 校园功能页嵌在 AppShell 内容区里，顶层已经避让过状态栏：
-                // 这里再吃一次 inset 会出现明显的顶部空白
-                windowInsets = WindowInsets(0, 0, 0, 0),
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(SketchArrowBack, contentDescription = "返回")
-                    }
-                },
-                actions = {
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(SketchSettings, contentDescription = "考试设置")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = if (glass) androidx.compose.ui.graphics.Color.Transparent
-                    else MaterialTheme.colorScheme.surface,
-                ),
-            )
-        },
-    ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
-            Column(Modifier.padding(horizontal = 16.dp)) {
-                Text(
-                    if (exams.isEmpty()) "暂无考试数据" else "${exams.size} 场考试",
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Text(
-                    subtitle(bundle),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(10.dp))
-            }
-
-            // 空态 ↔ 列表：淡入淡出过渡，不再硬切
-            androidx.compose.animation.AnimatedContent(
-                targetState = exams.isEmpty(),
-                transitionSpec = {
-                    androidx.compose.animation.fadeIn(AppMotion.effects())
-                        .togetherWith(androidx.compose.animation.fadeOut(AppMotion.effectsFast()))
-                },
-                label = "examStage",
-            ) { empty ->
-                when {
-                    empty -> ExamEmptyState(onOpenSettings)
-                    else -> ExamListView(exams = exams, modifier = Modifier.weight(1f))
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(pageSurfaceColor()),
+    ) {
+        CampusTopBar(
+            title = "考试安排",
+            onBack = onBack,
+            actions = {
+                IconButton(onClick = onOpenSettings) {
+                    Icon(SketchSettings, contentDescription = "考试设置")
                 }
+                IconButton(onClick = { showInfo = true }) {
+                    Icon(SketchInfo, contentDescription = "说明")
+                }
+            },
+        )
+
+        if (bundle != null) {
+            Text(
+                summary(bundle),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+            )
+        }
+
+        // 空态 ↔ 列表：淡入淡出过渡，不再硬切
+        androidx.compose.animation.AnimatedContent(
+            targetState = exams.isEmpty(),
+            transitionSpec = {
+                androidx.compose.animation.fadeIn(AppMotion.effects())
+                    .togetherWith(androidx.compose.animation.fadeOut(AppMotion.effectsFast()))
+            },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            label = "examStage",
+        ) { empty ->
+            when {
+                empty -> ExamEmptyState(onOpenSettings)
+                else -> ExamListView(exams = exams, modifier = Modifier.fillMaxSize())
             }
         }
     }
+
+    if (showInfo) {
+        CampusInfoSheet(
+            title = "关于考试安排",
+            blocks = EXAM_INFO,
+            onDismiss = { showInfo = false },
+        )
+    }
 }
 
-private fun subtitle(bundle: CampusExamBundle?): String {
-    if (bundle == null) return "尚未从教务系统读取"
+private val EXAM_INFO = listOf(
+    CampusInfoBlock(
+        "数据来源",
+        "在应用内登录正方教务系统，读取考试时间、考场与座位，结果经 Keystore 加密缓存在本机。",
+    ),
+    CampusInfoBlock(
+        "账号安全",
+        "账号密码只在应用内的登录会话中使用，不保存到别处。",
+    ),
+    CampusInfoBlock(
+        "写入日历 / 导出",
+        "可把考试写入系统日历「不挂科考试」，或导出 .ics 文件；缓存可随时清空。",
+    ),
+    CampusInfoBlock(
+        "兼容范围",
+        "兼容正方教务（V9）的学校（实测基准：中国计量大学），其他教务系统可能读不到。",
+    ),
+)
+
+private fun summary(bundle: CampusExamBundle): String {
     val at = bundle.updatedAt.takeIf { it > 0 }
         ?.let { FMT_EXAM_STAMP.format(Instant.ofEpochMilli(it).atZone(ZONE_EXAM)) }
-    return listOfNotNull(bundle.termLabel.takeIf { it.isNotBlank() }, at?.let { "上次读取 $it" })
-        .joinToString(" · ")
-        .ifBlank { "尚未从教务系统读取" }
+    return listOfNotNull(
+        "${bundle.exams.size} 场",
+        bundle.termLabel.takeIf { it.isNotBlank() },
+        at?.let { "$it 读取" },
+    ).joinToString(" · ")
 }
 
 @Composable
 private fun ExamEmptyState(onOpenSettings: () -> Unit) {
-    Column(
-        Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
-    ) {
-        Card(
-            shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-            ),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(Modifier.padding(16.dp)) {
-                Text("还没有考试数据", style = MaterialTheme.typography.titleSmall)
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "在设置里选择学校并读取：应用内登录正方教务系统后点一下按钮，" +
-                        "会自动进入考试信息查询、按学年/学期筛选并把结果存到本机。" +
-                        "账号密码只留在应用内的登录会话中，不会保存到别处。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(12.dp))
-                Button(onClick = onOpenSettings) { Text("去设置读取") }
-            }
-        }
-    }
+    CampusEmptyState(
+        icon = SketchCalendar,
+        title = "还没有考试数据",
+        hint = "登录教务后读取考试时间与考场",
+        actionLabel = "去读取",
+        onAction = onOpenSettings,
+    )
 }
 
 /** 列表视图：按学期分组，组内按时间先后。 */
@@ -156,7 +153,7 @@ private fun ExamListView(exams: List<CampusExam>, modifier: Modifier = Modifier)
         .sortedByDescending { (term, _) -> term }
 
     LazyColumn(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 104.dp),
     ) {
         grouped.forEach { (term, list) ->
@@ -186,15 +183,19 @@ internal fun ExamCard(e: CampusExam, past: Boolean = false, modifier: Modifier =
         animationSpec = AppMotion.effects(),
         label = "examPast",
     )
-    Card(
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (past) 0.32f else 0.55f),
-        ),
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val (pastelBg, pastelFg) = if (past) {
+        stickerCardColor() to MaterialTheme.colorScheme.onSurfaceVariant
+    } else {
+        courseBlockColors(2, dark)   // 橙色粉彩：与课程块同一套贴纸语言
+    }
+    StickerCard(
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 5.dp)
             .alpha(pastAlpha),
+        containerColor = pastelBg,
+        shadowOffset = 2.dp,
     ) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -202,8 +203,7 @@ internal fun ExamCard(e: CampusExam, past: Boolean = false, modifier: Modifier =
                     examDateText(e),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = if (past) MaterialTheme.colorScheme.onSurfaceVariant
-                    else MaterialTheme.colorScheme.primary,
+                    color = if (past) MaterialTheme.colorScheme.onSurfaceVariant else pastelFg,
                     modifier = Modifier.weight(1f),
                 )
                 val badge = when {
@@ -212,23 +212,37 @@ internal fun ExamCard(e: CampusExam, past: Boolean = false, modifier: Modifier =
                     else -> ""
                 }
                 if (badge.isNotBlank()) {
-                    Text(
-                        badge,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    if (past) {
+                        Text(
+                            badge,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        StickerBadge(badge)
+                    }
                 }
             }
             Spacer(Modifier.height(4.dp))
-            Text(e.courseName, style = MaterialTheme.typography.titleMedium)
+            Text(
+                e.courseName,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = if (past) MaterialTheme.colorScheme.onSurface else pastelFg,
+            )
             Text(
                 examTimeText(e),
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (past) MaterialTheme.colorScheme.onSurfaceVariant
+                else pastelFg.copy(alpha = 0.85f),
             )
             val place = examPlaceText(e)
             if (place.isNotBlank()) {
-                Text(place, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    place,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (past) MaterialTheme.colorScheme.onSurface else pastelFg,
+                )
             }
             val meta = listOfNotNull(
                 e.teacher.takeIf { it.isNotBlank() }?.let { "教师 $it" },
@@ -238,7 +252,8 @@ internal fun ExamCard(e: CampusExam, past: Boolean = false, modifier: Modifier =
                 Text(
                     meta,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (past) MaterialTheme.colorScheme.onSurfaceVariant
+                    else pastelFg.copy(alpha = 0.8f),
                 )
             }
         }

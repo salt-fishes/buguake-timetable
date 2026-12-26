@@ -52,7 +52,13 @@ import com.buguake.timetable.data.ScheduleSettings
 import com.buguake.timetable.data.SettingsRepository
 import com.buguake.timetable.reminder.ClassReminderScheduler
 import com.buguake.timetable.reminder.ReminderDiagnostics
-import com.buguake.timetable.ui.theme.GlassSurface
+import com.buguake.timetable.ui.theme.PageTopBar
+import com.buguake.timetable.ui.theme.StickerBottomSheet
+import com.buguake.timetable.ui.theme.StickerButton
+import com.buguake.timetable.ui.theme.StickerButtonVariant
+import com.buguake.timetable.ui.theme.StickerCard
+import com.buguake.timetable.ui.theme.StickerChip
+import com.buguake.timetable.ui.theme.stickerCardColor
 import java.time.format.DateTimeFormatter
 
 /**
@@ -63,7 +69,6 @@ import java.time.format.DateTimeFormatter
 @Composable
 fun ReminderPage(
     settings: ScheduleSettings,
-    glass: Boolean = false,
     onSetRemindEnabled: (Boolean) -> Unit,
     onSetRemindMinutes: (Int) -> Unit,
     onTestNow: () -> Unit,
@@ -112,19 +117,10 @@ fun ReminderPage(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         // ---- 页头 ----
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) {
-                Icon(SketchArrowBack, contentDescription = "返回")
-            }
-            Text(
-                "课程提醒",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-            )
-        }
+        PageTopBar(title = "课程提醒", onBack = onBack)
 
         // ---- 说明卡 ----
-        PageCard(glass) {
+        StickerSectionCard {
             Text(
                 "不用后台常驻",
                 style = MaterialTheme.typography.titleMedium,
@@ -139,7 +135,7 @@ fun ReminderPage(
         }
 
         // ---- 自动课程提醒 ----
-        PageCard(glass) {
+        StickerSectionCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -177,13 +173,13 @@ fun ReminderPage(
                     Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     SettingsRepository.REMIND_MINUTES_CHOICES.sorted().forEach { m ->
-                        FilterChip(
+                        StickerChip(
+                            label = if (m == 0) "准点" else "$m 分",
                             selected = settings.remindMinutesBefore == m,
                             onClick = { onSetRemindMinutes(m) },
-                            label = { Text(if (m == 0) "准点" else "$m 分") },
                         )
                     }
                 }
@@ -229,7 +225,7 @@ fun ReminderPage(
         }
 
         // ---- 提醒运行证据（诊断面板） ----
-        PageCard(glass) {
+        StickerSectionCard {
             Text(
                 "提醒运行证据",
                 style = MaterialTheme.typography.titleMedium,
@@ -239,7 +235,7 @@ fun ReminderPage(
             ReminderDiagnostics.snapshot(context, nextLine).forEachIndexed { i, row ->
                 if (i > 0) {
                     HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                        color = MaterialTheme.colorScheme.outlineVariant,
                     )
                 }
                 Row(
@@ -271,14 +267,18 @@ fun ReminderPage(
 
         // ---- 测试 ----
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(
+            StickerButton(
+                text = "立即测试",
                 onClick = onTestNow,
+                variant = StickerButtonVariant.Secondary,
                 modifier = Modifier.weight(1f),
-            ) { Text("立即测试") }
-            OutlinedButton(
+            )
+            StickerButton(
+                text = "一分钟测试",
                 onClick = onTestInOneMinute,
+                variant = StickerButtonVariant.Secondary,
                 modifier = Modifier.weight(1f),
-            ) { Text("一分钟测试") }
+            )
         }
         Text(
             "立即测试只验证通知展示；一分钟测试会真排一个 60 秒后的闹钟，能暴露精确闹钟与省电策略问题。",
@@ -287,7 +287,7 @@ fun ReminderPage(
         )
 
         // ---- 风险提示 ----
-        PageCard(glass, container = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f)) {
+        StickerSectionCard(containerColor = MaterialTheme.colorScheme.errorContainer) {
             Text(
                 "重要课程请设置双保险",
                 style = MaterialTheme.typography.titleSmall,
@@ -304,31 +304,7 @@ fun ReminderPage(
     }
 }
 
-/** 页面卡片容器：与「我的」页一致的玻璃/实色双形态。 */
-@Composable
-private fun PageCard(
-    glass: Boolean,
-    container: androidx.compose.ui.graphics.Color? = null,
-    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
-) {
-    if (glass && container == null) {
-        GlassSurface(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.fillMaxWidth().padding(16.dp), content = content)
-        }
-    } else {
-        Card(
-            colors = CardDefaults.cardColors(
-                containerColor = container
-                    ?: MaterialTheme.colorScheme.surfaceContainerHigh,
-            ),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(Modifier.fillMaxWidth().padding(16.dp), content = content)
-        }
-    }
-}
-
-/** 权限引导红卡：标题 + 说明 + 动作按钮（深链系统设置）。 */
+/** 权限引导卡：标题 + 说明 + 贴纸按钮（深链系统设置）。 */
 @Composable
 private fun PermissionCard(
     title: String,
@@ -336,11 +312,10 @@ private fun PermissionCard(
     buttonText: String,
     onAction: () -> Unit,
 ) {
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f),
-        ),
+    StickerCard(
         modifier = Modifier.fillMaxWidth(),
+        containerColor = MaterialTheme.colorScheme.errorContainer,
+        shadowOffset = 3.dp,
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Text(
@@ -356,16 +331,12 @@ private fun PermissionCard(
                 color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f),
             )
             Spacer(Modifier.height(10.dp))
-            OutlinedButton(
+            StickerButton(
+                text = buttonText,
                 onClick = onAction,
-                border = BorderStroke(
-                    1.dp,
-                    MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.5f),
-                ),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                ),
-            ) { Text(buttonText) }
+                variant = StickerButtonVariant.Secondary,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }

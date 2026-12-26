@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.buguake.timetable.ui.theme.AppMotion
+import com.buguake.timetable.ui.theme.rubberBand
 import com.buguake.timetable.ui.theme.stickerBorderColor
 import com.buguake.timetable.ui.theme.stickerShadowColor
 import kotlin.math.abs
@@ -82,7 +83,7 @@ fun WeekSnapSlider(
     val inkColor = stickerBorderColor()
     val shadowColor = stickerShadowColor()
 
-    // 位置唯一真源（周，允许小数）
+    // 位置唯一真源（周，允许小数；越界阻尼期间可短暂 <1 或 >总周数）
     var pos by remember { mutableFloatStateOf(week.toFloat()) }
     var dragging by remember { mutableStateOf(false) }
     // 落位动画运行中：此时不接受外部同步，避免两个动画同时写 pos
@@ -91,13 +92,33 @@ fun WeekSnapSlider(
     var settleTarget by remember { mutableIntStateOf(week) }
     var releaseVelocity by remember { mutableFloatStateOf(0f) }
     val velocityTracker = remember { VelocityTracker() }
+    // 按压力：拖动开始起、落定后落（滑块缩小一格再弹回）
+    var pressed by remember { mutableStateOf(false) }
+    val thumbScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = AppMotion.bouncy(),
+        label = "weekThumbPress",
+    )
 
     var widthPx by remember { mutableFloatStateOf(0f) }
     // 滑块圆心能走到的范围：两端各让出一个半径
     val usablePx = (widthPx - thumbRadiusPx * 2f).coerceAtLeast(1f)
 
-    fun weekAt(x: Float): Float =
-        (first + (x - thumbRadiusPx) / usablePx * span).coerceIn(first.toFloat(), last.toFloat())
+    // 项 4：拖到两端之外不再硬撞——位移按指数饱和，越拉越沉；
+    // 真源在落位时仍会钳回合法周次，视觉上就是橡皮筋回弹
+    fun weekAt(x: Float): Float {
+        val raw = first + (x - thumbRadiusPx) / usablePx * span
+        if (!AppMotion.enabled) return raw.coerceIn(first.toFloat(), last.toFloat())
+        val lo = first.toFloat()
+        val hi = last.toFloat()
+        val over = when {
+            raw < lo -> raw - lo
+            raw > hi -> raw - hi
+            else -> 0f
+        }
+        val limit = (span * 0.06f).coerceIn(0.25f, 0.8f)
+        return raw - over + rubberBand(over, limit)
+    }
 
     // 外部改周次（回到本周 / 切换课表）：滑杆过去，但不与落位动画抢
     LaunchedEffect(week, dragging, settling) {
@@ -127,6 +148,7 @@ fun WeekSnapSlider(
         ) { value, _ -> pos = value }
         pos = target
         settling = false
+        pressed = false
     }
 
     fun settleAt(target: Int) {
@@ -166,9 +188,10 @@ fun WeekSnapSlider(
                 detectHorizontalDragGestures(
                     onDragStart = { down ->
                         dragging = true
+                        pressed = true
                         velocityTracker.resetTracking()
                         pos = weekAt(down.x)
-                        onPreview(pos.roundToInt())
+                        onPreview(pos.roundToInt().coerceIn(first, last))
                     },
                     onDragEnd = {
                         dragging = false
@@ -184,7 +207,7 @@ fun WeekSnapSlider(
                     change.consume()
                     velocityTracker.addPosition(change.uptimeMillis, change.position)
                     pos = weekAt(change.position.x)
-                    onPreview(pos.roundToInt())
+                    onPreview(pos.roundToInt().coerceIn(first, last))
                 }
             }
             .drawBehind {
@@ -220,12 +243,13 @@ fun WeekSnapSlider(
                         )
                     }
                 }
-                // 滑块：硬投影 + 面 + 墨线描边（与贴纸风格一致）
-                drawCircle(shadowColor, thumbRadiusPx, Offset(thumbX + shadowPx, cy + shadowPx))
-                drawCircle(thumbColor, thumbRadiusPx, Offset(thumbX, cy))
+                // 滑块：硬投影 + 面 + 墨线描边（与贴纸风格一致）；按住时缩小一格
+                val r = thumbRadiusPx * thumbScale
+                drawCircle(shadowColor, r, Offset(thumbX + shadowPx, cy + shadowPx))
+                drawCircle(thumbColor, r, Offset(thumbX, cy))
                 drawCircle(
                     color = inkColor,
-                    radius = thumbRadiusPx,
+                    radius = r,
                     center = Offset(thumbX, cy),
                     style = Stroke(width = thumbBorderPx),
                 )

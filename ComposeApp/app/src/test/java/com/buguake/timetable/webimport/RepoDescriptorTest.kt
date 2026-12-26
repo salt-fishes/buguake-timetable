@@ -2,6 +2,7 @@ package com.buguake.timetable.webimport
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 仓库输入解析与预置顺序的契约测试。 */
@@ -42,5 +43,35 @@ class RepoDescriptorTest {
         assertEquals(RepoDescriptor.OFFICIAL, RepoDescriptor.PRESETS.first())
         assertEquals("XingHeYuZhuan_shiguang_warehouse", RepoDescriptor.OFFICIAL.id)
         assertEquals("salt-fishes_shiguang_warehouse", RepoDescriptor.OURS.id)
+    }
+
+    @Test
+    fun presetRepoFallsBackToSelfHostedMirrorBeforeRaw() {
+        val urls = repoCandidateUrls(RepoDescriptor.OFFICIAL, "main", "resources/a/b.js")
+        assertEquals(3, urls.size)
+        assertTrue(urls[0].startsWith("https://cdn.jsdelivr.net/gh/XingHeYuZhuan/shiguang_warehouse@main/"))
+        assertEquals(
+            "https://schedule.saltfish.top/repo/XingHeYuZhuan/shiguang_warehouse/main/resources/a/b.js",
+            urls[1],
+        )
+        assertTrue(urls[2].startsWith("https://raw.githubusercontent.com/XingHeYuZhuan/shiguang_warehouse/main/"))
+    }
+
+    @Test
+    fun customRepoHasNoSelfHostedMirror() {
+        val urls = repoCandidateUrls(RepoDescriptor("someone", "repo"), "main", "x.js")
+        assertEquals(2, urls.size)
+        assertTrue(urls.none { it.contains("schedule.saltfish.top") })
+    }
+
+    @Test
+    fun newerVersionIdComparesTimePrefix() {
+        // 拾光索引 version_id 形如 TIME_yyyyMMddHHmmss_SSS，按字典序即时间序
+        assertTrue(isNewerVersionId("TIME_20261223073455_854", "TIME_20261213185423_535"))
+        assertTrue(isNewerVersionId("TIME_20261223073455_854", null))
+        assertTrue(isNewerVersionId("TIME_20261223073455_854", ""))
+        assertTrue(!isNewerVersionId("TIME_20261213185423_535", "TIME_20261223073455_854"))
+        assertTrue(!isNewerVersionId("TIME_20261223073455_854", "TIME_20261223073455_854"))
+        assertTrue(!isNewerVersionId("", "TIME_20261223073455_854"))
     }
 }

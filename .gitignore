@@ -35,6 +35,17 @@ _ref/
 # 根目录的真实课表导出（含真实课程/教师信息，不入库）
 /*.xls
 
+# ===== 崩溃 / 构建日志 =====
+*.log
+*.hprof
+hs_err_pid*
+
+# ===== 本地工具缓存 =====
+.wrangler/
+.cloudflare/
+.DS_Store
+Thumbs.db
+
 # ===== 编辑器本地配置 =====
 .trae/
 

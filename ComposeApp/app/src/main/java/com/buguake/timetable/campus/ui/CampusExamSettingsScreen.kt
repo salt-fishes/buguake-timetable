@@ -5,6 +5,7 @@ import com.buguake.timetable.ui.theme.*
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,7 +42,6 @@ private const val EXAM_REMIND_MINUTES = 24 * 60
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CampusExamSettingsScreen(
-    glass: Boolean = false,
     bundle: CampusExamBundle?,
     entryName: String,
     entryUrl: String,
@@ -116,29 +116,17 @@ fun CampusExamSettingsScreen(
         calendarAction = null
     }
 
-    Scaffold(
-        containerColor = if (glass) androidx.compose.ui.graphics.Color.Transparent
-        else MaterialTheme.colorScheme.surface,
-        topBar = {
-            TopAppBar(
-                title = { Text("考试设置") },
-                windowInsets = WindowInsets(0, 0, 0, 0),
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(SketchArrowBack, contentDescription = "返回")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = if (glass) androidx.compose.ui.graphics.Color.Transparent
-                    else MaterialTheme.colorScheme.surface,
-                ),
-            )
-        },
-    ) { padding ->
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(pageSurfaceColor()),
+    ) {
+        PageTopBar(title = "考试设置", onBack = onBack)
         Column(
             Modifier
-                .padding(padding)
                 .fillMaxSize()
+                // 设置项里含文本输入：键盘弹起时先收缩视口再滚动，避免输入框被盖住
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 104.dp),
@@ -157,11 +145,19 @@ fun CampusExamSettingsScreen(
                 )
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(onClick = onPickSchool) { Text("选择学校") }
-                    TextButton(onClick = {
-                        urlDraft = entryUrl
-                        showUrlDialog = true
-                    }) { Text("手动填写网址") }
+                    StickerButton(
+                        text = "选择学校",
+                        onClick = onPickSchool,
+                        variant = StickerButtonVariant.Secondary,
+                    )
+                    StickerButton(
+                        text = "手动填写网址",
+                        onClick = {
+                            urlDraft = entryUrl
+                            showUrlDialog = true
+                        },
+                        variant = StickerButtonVariant.Secondary,
+                    )
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -181,13 +177,14 @@ fun CampusExamSettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(10.dp))
-                Button(
+                StickerButton(
+                    text = if (exams.isEmpty()) "读取考试安排" else "重新读取考试安排",
                     onClick = {
                         if (entryUrl.isBlank()) showSnackbar("请先选择学校或填写教务网址")
                         else onRead()
                     },
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text(if (exams.isEmpty()) "读取考试安排" else "重新读取考试安排") }
+                )
             }
 
             // ---- 日历 ----
@@ -200,7 +197,8 @@ fun CampusExamSettingsScreen(
                 )
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(
+                    StickerButton(
+                        text = "同步到日历",
                         onClick = {
                             if (exams.none { it.hasTime }) {
                                 showSnackbar("没有可写入日历的考试（缺考试时间）")
@@ -215,8 +213,10 @@ fun CampusExamSettingsScreen(
                             }
                         },
                         modifier = Modifier.weight(1f),
-                    ) { Text("同步到日历") }
-                    OutlinedButton(
+                    )
+                    StickerButton(
+                        text = "导出 .ics",
+                        variant = StickerButtonVariant.Secondary,
                         onClick = {
                             if (exams.none { it.hasTime }) {
                                 showSnackbar("没有可导出的考试（缺考试时间）")
@@ -229,7 +229,7 @@ fun CampusExamSettingsScreen(
                             }
                         },
                         modifier = Modifier.weight(1f),
-                    ) { Text("导出 .ics") }
+                    )
                 }
             }
 
@@ -258,7 +258,11 @@ fun CampusExamSettingsScreen(
                 }
                 if (exams.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
-                    TextButton(onClick = { showClearConfirm = true }) { Text("清空考试缓存") }
+                    StickerButton(
+                        text = "清空考试缓存",
+                        onClick = { showClearConfirm = true },
+                        variant = StickerButtonVariant.Secondary,
+                    )
                 }
             }
 
@@ -267,76 +271,63 @@ fun CampusExamSettingsScreen(
     }
 
     if (showUrlDialog) {
-        AlertDialog(
+        StickerDialog(
             onDismissRequest = { showUrlDialog = false },
-            title = { Text("正方教务网址") },
-            text = {
-                Column {
-                    Text(
-                        "填写本校正方教务系统首页地址，例如 http://jwxt.example.edu.cn/",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = urlDraft,
-                        onValueChange = { urlDraft = it },
-                        singleLine = true,
-                        placeholder = { Text("http://...") },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+            title = "正方教务网址",
+            confirmText = "保存",
+            dismissText = "取消",
+            onConfirm = {
+                val url = urlDraft.trim().let {
+                    if (it.isNotEmpty() && !it.startsWith("http")) "http://$it" else it
                 }
+                onSaveUrl(url)
+                showUrlDialog = false
+                showSnackbar(if (url.isBlank()) "已清空教务网址" else "已保存正方教务网址")
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    val url = urlDraft.trim().let {
-                        if (it.isNotEmpty() && !it.startsWith("http")) "http://$it" else it
-                    }
-                    onSaveUrl(url)
-                    showUrlDialog = false
-                }) { Text("保存") }
+            content = {
+                Text(
+                    "填写本校正方教务系统首页地址，例如 http://jwxt.example.edu.cn/",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                StickerTextField(
+                    value = urlDraft,
+                    onValueChange = { urlDraft = it },
+                    placeholder = "http://...",
+                    modifier = Modifier.fillMaxWidth(),
+                )
             },
-            dismissButton = { TextButton(onClick = { showUrlDialog = false }) { Text("取消") } },
         )
     }
 
     if (showClearConfirm) {
-        AlertDialog(
+        StickerDialog(
             onDismissRequest = { showClearConfirm = false },
-            title = { Text("清空考试缓存") },
-            text = { Text("只清除本机缓存的考试安排，不影响云莓登录、宿舍开门与课表。") },
-            confirmButton = {
-                TextButton(onClick = {
-                    store.clearExams()
-                    showClearConfirm = false
-                    onCleared()
-                    showSnackbar("已清空考试缓存")
-                }) { Text("清空") }
+            title = "清空考试缓存",
+            text = "只清除本机缓存的考试安排，不影响云莓登录、宿舍开门与课表。",
+            confirmText = "清空",
+            danger = true,
+            onConfirm = {
+                store.clearExams()
+                showClearConfirm = false
+                onCleared()
+                showSnackbar("已清空考试缓存")
             },
-            dismissButton = { TextButton(onClick = { showClearConfirm = false }) { Text("取消") } },
         )
     }
 }
 
 @Composable
 private fun SettingsCard(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Card(
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 6.dp),
-    ) {
-        Column(Modifier.padding(16.dp)) {
-            Text(
-                title,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Spacer(Modifier.height(8.dp))
-            content()
-        }
+    StickerSectionCard(modifier = Modifier.padding(vertical = 6.dp)) {
+        Text(
+            title,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Spacer(Modifier.height(8.dp))
+        content()
     }
 }

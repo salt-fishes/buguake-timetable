@@ -8,6 +8,7 @@ import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -59,7 +60,6 @@ private fun resolveUrl(base: String?, target: String): String {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CampusExamImportScreen(
-    glass: Boolean = false,
     title: String,
     startUrl: String,
     showSnackbar: (String) -> Unit,
@@ -74,6 +74,7 @@ fun CampusExamImportScreen(
     var status by remember { mutableStateOf("请先登录教务系统，然后点下方按钮读取") }
     var urlInput by remember { mutableStateOf(startUrl) }
     var terms by remember { mutableStateOf<JwxtExamParser.TermOptions?>(null) }
+    var showClearLoginConfirm by remember { mutableStateOf(false) }
     var pickedYear by remember { mutableStateOf("") }
     var pickedSemester by remember { mutableStateOf("") }
     var pickedLabel by remember { mutableStateOf("") }
@@ -247,10 +248,12 @@ fun CampusExamImportScreen(
         }
     }
 
-    BackHandler(enabled = true) {
+    // 顶栏返回与系统返回一致：WebView 可后退则退页面，否则离开本页
+    fun handleBack() {
         val wv = webViewRef
         if (wv != null && wv.canGoBack()) wv.goBack() else onBack()
     }
+    BackHandler(enabled = true) { handleBack() }
 
     fun goTo(raw: String) {
         val t = raw.trim()
@@ -269,105 +272,110 @@ fun CampusExamImportScreen(
         callStart(wv)
     }
 
-    Scaffold(
-        containerColor = if (glass) androidx.compose.ui.graphics.Color.Transparent
-        else MaterialTheme.colorScheme.surface,
-        topBar = {
-            TopAppBar(
-                title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                windowInsets = WindowInsets(0, 0, 0, 0),
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(SketchArrowBack, contentDescription = "返回")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = if (glass) androidx.compose.ui.graphics.Color.Transparent
-                    else MaterialTheme.colorScheme.surface,
-                ),
+    Column(
+        // 键盘弹起时整体上移（登录表单在 WebView 内，网址输入框在本页顶部），
+        // 免得输入框被键盘盖住
+        Modifier
+            .fillMaxSize()
+            .imePadding()
+            .background(pageSurfaceColor()),
+    ) {
+        PageTopBar(title = title, onBack = { handleBack() })
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            StickerTextField(
+                value = urlInput,
+                onValueChange = { urlInput = it },
+                placeholder = "教务系统网址",
+                textStyle = MaterialTheme.typography.bodySmall,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = { goTo(urlInput) }),
+                modifier = Modifier.weight(1f),
             )
-        },
-        bottomBar = {
-            Surface(shadowElevation = 8.dp) {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                ) {
-                    Text(
-                        status,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        OutlinedButton(
-                            onClick = {
-                                CookieManager.getInstance().removeAllCookies(null)
-                                CookieManager.getInstance().flush()
-                                webViewRef?.reload()
-                                status = "已清除登录会话"
-                            },
-                            modifier = Modifier.weight(1f),
-                        ) { Text("清除登录") }
-                        Button(
-                            onClick = { startRead() },
-                            enabled = !busy,
-                            modifier = Modifier.weight(1.6f),
-                        ) { Text(if (busy) "处理中…" else "读取考试安排") }
-                    }
-                }
-            }
-        },
-    ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OutlinedTextField(
-                    value = urlInput,
-                    onValueChange = { urlInput = it },
-                    placeholder = { Text("教务系统网址", style = MaterialTheme.typography.bodySmall) },
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodySmall,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                    keyboardActions = KeyboardActions(onGo = { goTo(urlInput) }),
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = { goTo(urlInput) }) { Text("前往") }
-            }
-            if (progress < 100) {
-                LinearProgressIndicator(
-                    progress = { progress / 100f },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            JwxtWebView(
-                bridgeName = "CampusExamBridge",
-                bridge = bridge,
-                startUrl = startUrl.takeIf { it.isNotBlank() },
-                desktopMode = true,
-                onPageStarted = { _, url ->
-                    if (BuildConfig.DEBUG) android.util.Log.i("CampusExam", "页面加载: $url")
-                    urlInput = url
-                },
-                onPageFinished = { view, _ ->
-                    injectScript(view)
-                    if (autoContinue) {
-                        autoContinue = false
-                        view.postDelayed({ callStart(view) }, 600)
-                    }
-                },
-                onHistoryChanged = { view, _ -> injectScript(view) },
-                onProgress = { progress = it },
-                onWebView = { webViewRef = it },
-                modifier = Modifier.fillMaxSize(),
+            Spacer(Modifier.width(4.dp))
+            StickerChip(
+                label = "前往",
+                selected = false,
+                onClick = { goTo(urlInput) },
             )
         }
+        if (progress < 100) {
+            LinearProgressIndicator(
+                progress = { progress / 100f },
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            )
+        }
+        JwxtWebView(
+            bridgeName = "CampusExamBridge",
+            bridge = bridge,
+            startUrl = startUrl.takeIf { it.isNotBlank() },
+            desktopMode = true,
+            onPageStarted = { _, url ->
+                if (BuildConfig.DEBUG) android.util.Log.i("CampusExam", "页面加载: $url")
+                urlInput = url
+            },
+            onPageFinished = { view, _ ->
+                injectScript(view)
+                if (autoContinue) {
+                    autoContinue = false
+                    view.postDelayed({ callStart(view) }, 600)
+                }
+            },
+            onHistoryChanged = { view, _ -> injectScript(view) },
+            onProgress = { progress = it },
+            onWebView = { webViewRef = it },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        )
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+        ) {
+            Text(
+                status,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                StickerButton(
+                    text = "清除登录",
+                    onClick = { showClearLoginConfirm = true },
+                    variant = StickerButtonVariant.Secondary,
+                    modifier = Modifier.weight(1f),
+                )
+                StickerButton(
+                    text = if (busy) "处理中…" else "读取考试安排",
+                    onClick = { startRead() },
+                    enabled = !busy,
+                    modifier = Modifier.weight(1.6f),
+                )
+            }
+        }
+    }
+
+    if (showClearLoginConfirm) {
+        StickerDialog(
+            onDismissRequest = { showClearLoginConfirm = false },
+            title = "清除教务登录",
+            text = "将清除内嵌浏览器里的教务登录会话（Cookie）并重新加载当前页面，之后需要重新登录教务系统。",
+            confirmText = "清除登录",
+            danger = true,
+            onConfirm = {
+                showClearLoginConfirm = false
+                CookieManager.getInstance().removeAllCookies(null)
+                CookieManager.getInstance().flush()
+                webViewRef?.reload()
+                status = "已清除登录会话"
+            },
+        )
     }
 
     // ---- 学期选择（学期在前 + 最近学年，交互与「选择课表」一致）----
@@ -393,77 +401,69 @@ fun CampusExamImportScreen(
             semesterChoices.firstOrNull { it.first == pickedSemester }?.second.orEmpty(),
         ).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "全部" }
 
-        AlertDialog(
+        StickerDialog(
             onDismissRequest = { terms = null },
-            title = { Text("选择学期") },
-            text = {
-                Column(
-                    Modifier
-                        .heightIn(max = 420.dp)
-                        .verticalScroll(rememberScrollState())
-                        .padding(bottom = 104.dp),
-                ) {
+            title = "选择学期",
+            confirmText = "读取",
+            dismissText = "取消",
+            onConfirm = {
+                val yearLabel = yearChoices.firstOrNull { it.code == pickedYear }?.label.orEmpty()
+                val semLabel = semesterChoices.firstOrNull { it.first == pickedSemester }?.second.orEmpty()
+                pickedLabel = listOf(yearLabel, semLabel)
+                    .filter { it.isNotBlank() && it != "全部学期" }
+                    .joinToString(" ")
+                terms = null
+                busy = true
+                attempt++
+                armWatchdog(attempt)
+                status = "正在读取考试安排…"
+                webViewRef?.let { callRead(it, pickedYear, pickedSemester) }
+            },
+            content = {
+                Text(
+                    "学期",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                semesterChoices.forEach { (code, label) ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { pickedSemester = code }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = pickedSemester == code, onClick = { pickedSemester = code })
+                        Text(label, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                if (yearChoices.isNotEmpty()) {
                     Text(
-                        "学期",
+                        "学年",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary,
                     )
-                    semesterChoices.forEach { (code, label) ->
+                    yearChoices.forEach { y ->
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .clickable { pickedSemester = code }
+                                .clickable { pickedYear = y.code }
                                 .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            RadioButton(selected = pickedSemester == code, onClick = { pickedSemester = code })
-                            Text(label, style = MaterialTheme.typography.bodyMedium)
+                            RadioButton(selected = pickedYear == y.code, onClick = { pickedYear = y.code })
+                            Text(y.label.ifBlank { y.code }, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
-                    Spacer(Modifier.height(8.dp))
-                    if (yearChoices.isNotEmpty()) {
-                        Text(
-                            "学年",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        yearChoices.forEach { y ->
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clickable { pickedYear = y.code }
-                                    .padding(vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                RadioButton(selected = pickedYear == y.code, onClick = { pickedYear = y.code })
-                                Text(y.label.ifBlank { y.code }, style = MaterialTheme.typography.bodyMedium)
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        "将读取：$preview",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "将读取：$preview",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    val yearLabel = yearChoices.firstOrNull { it.code == pickedYear }?.label.orEmpty()
-                    val semLabel = semesterChoices.firstOrNull { it.first == pickedSemester }?.second.orEmpty()
-                    pickedLabel = listOf(yearLabel, semLabel)
-                        .filter { it.isNotBlank() && it != "全部学期" }
-                        .joinToString(" ")
-                    terms = null
-                    busy = true
-                    attempt++
-                    armWatchdog(attempt)
-                    status = "正在读取考试安排…"
-                    webViewRef?.let { callRead(it, pickedYear, pickedSemester) }
-                }) { Text("读取") }
-            },
-            dismissButton = { TextButton(onClick = { terms = null }) { Text("取消") } },
         )
     }
 }

@@ -5,6 +5,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import com.buguake.timetable.campus.CampusStore
 import com.buguake.timetable.campus.exam.CampusExamBundle
+import com.buguake.timetable.ui.theme.PageStepHost
 import com.buguake.timetable.webimport.SchoolData
 import com.buguake.timetable.webimport.SchoolIndexStore
 import com.buguake.timetable.webimport.ui.SchoolSelectionScreen
@@ -29,7 +30,6 @@ private sealed interface ExamStep {
  */
 @Composable
 fun CampusExamFeature(
-    glass: Boolean = false,
     showSnackbar: (String) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -53,10 +53,21 @@ fun CampusExamFeature(
         loading = false
     }
 
-    // 只有停在列表页时，返回手势才交还上层；设置/选校/教务页各自处理
-    BackHandler(enabled = step is ExamStep.List) { onBack() }
+    // 二级/三级统一返回：设置 → 列表 → 校园首页；选校 / 导入 → 设置。
+    // 页面自身的返回键与侧滑返回都汇入这里，保证系统返回、顶栏、侧滑结果一致。
+    fun goBack() {
+        when (step) {
+            ExamStep.List -> onBack()
+            ExamStep.Settings -> step = ExamStep.List
+            ExamStep.PickSchool, ExamStep.Import -> step = ExamStep.Settings
+        }
+    }
 
-    CampusStepHost(
+    // 列表页由 CampusExamScreen 自己接管返回；设置/导入页有各自的 BackHandler；
+    // 这里兜底选校页（以及任何未单独处理的步骤），避免系统返回直接退出考试功能。
+    BackHandler(enabled = step != ExamStep.List) { goBack() }
+
+    PageStepHost(
         step = step,
         depth = {
             when (it) {
@@ -66,20 +77,17 @@ fun CampusExamFeature(
                 ExamStep.Import -> 2
             }
         },
-        onBack = {
-            if (step != ExamStep.List) step = ExamStep.List
-        },
+        label = "campusStep",
+        onBack = { goBack() },
     ) { current ->
         when (current) {
             ExamStep.List -> CampusExamScreen(
-                glass = glass,
                 bundle = bundle,
                 onOpenSettings = { step = ExamStep.Settings },
                 onBack = onBack,
             )
 
             ExamStep.Settings -> CampusExamSettingsScreen(
-                glass = glass,
                 bundle = bundle,
                 entryName = store.examEntryName,
                 entryUrl = store.examEntryUrl,
@@ -107,12 +115,12 @@ fun CampusExamFeature(
                 },
                 onRefresh = { scope.launch { refreshIndex(force = true) } },
                 onBack = { step = ExamStep.Settings },
-                glass = glass,
                 banner = ZHENGFANG_HINT,
+                // 考试功能在校园 tab 内（外层 AppShell 已避让状态栏），不再叠加状态栏留白
+                applyStatusBarPadding = false,
             )
 
             ExamStep.Import -> CampusExamImportScreen(
-                glass = glass,
                 title = store.examEntryName.ifBlank { "教务系统" },
                 startUrl = store.examQueryUrl.ifBlank { store.examEntryUrl },
                 showSnackbar = showSnackbar,
@@ -126,9 +134,10 @@ fun CampusExamFeature(
         }
     }
 
-    // 首次进入后台刷新索引（缓存优先展示，失败静默保留缓存）
+    // 每次进入都后台刷新索引：有缓存先展示缓存，拿到新版本后自动替换；
+    // 刷新失败时 refreshOrCached 静默回退缓存
     LaunchedEffect(Unit) {
-        if (loading) refreshIndex(force = false)
+        refreshIndex(force = false)
     }
 }
 

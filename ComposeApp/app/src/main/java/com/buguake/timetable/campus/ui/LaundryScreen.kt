@@ -19,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -46,7 +47,6 @@ import java.util.Locale
  */
 @Composable
 fun LaundryHome(
-    glass: Boolean = false,
     store: LaundryStore,
     client: ShunshuiClient,
     showSnackbar: (String) -> Unit,
@@ -88,42 +88,35 @@ fun LaundryHome(
         }
     }
 
-    Scaffold(
-        containerColor = if (glass) androidx.compose.ui.graphics.Color.Transparent
-        else MaterialTheme.colorScheme.surface,
-    ) { padding ->
-        Column(
-            Modifier
-                .padding(padding)
-                .fillMaxSize(),
-        ) {
-            Row(
-                Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onBack) {
-                    Icon(SketchArrowBack, contentDescription = "返回")
-                }
-                // 门店栏可点：换校区/换门店
-                TextButton(onClick = onPickStore) {
-                    Text(
-                        default?.name ?: "未选择门店",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-                Spacer(Modifier.weight(1f))
-                if (loading) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                } else if (default != null) {
-                    IconButton(onClick = { loadInfo() }) {
-                        Icon(SketchRefresh, contentDescription = "刷新")
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(pageSurfaceColor()),
+    ) {
+            CampusTopBar(
+                title = default?.name ?: "洗衣房",
+                onBack = onBack,
+                actions = {
+                    IconButton(onClick = onPickStore) {
+                        Icon(SketchPin, contentDescription = "选择门店")
                     }
-                }
-            }
+                    if (loading) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    } else if (default != null) {
+                        IconButton(onClick = { loadInfo() }) {
+                            Icon(SketchRefresh, contentDescription = "刷新")
+                        }
+                    }
+                },
+            )
 
             if (default == null) {
-                EmptyHint("还没有选择门店，先选一家吧", actionLabel = "去选择门店") { onPickStore() }
+                CampusEmptyState(
+                    icon = LaundryIcon,
+                    title = "还没有选择门店",
+                    actionLabel = "选择门店",
+                    onAction = onPickStore,
+                )
             } else {
                 loadError?.let { err ->
                     Text(
@@ -134,7 +127,19 @@ fun LaundryHome(
                     )
                 }
                 val houses = info?.houses.orEmpty()
-                if (houses.isEmpty() && !loading) {
+                if (info == null && loading) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator()
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                "正在读取门店信息…",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                } else if (houses.isEmpty() && !loading) {
                     if (loadError == null) {
                         // 无楼栋门店（实测如含辉苑，house 为空数组）：以门店整体作为"虚拟楼栋"直取设备
                         // （/wash/device/list 用 house_id=0，已实测可用）
@@ -170,20 +175,18 @@ fun LaundryHome(
                     }
                 }
             }
-        }
     }
 }
 
 /** 楼栋卡片：楼栋名 / 登记设备数 / 在线或停用；上次选择的楼栋高亮并带角标。 */
 @Composable
 private fun HouseCard(h: LaundryHouse, highlighted: Boolean, onClick: () -> Unit) {
-    Card(
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val (pastelBg, pastelFg) = coursePaletteColors(4)
+    StickerCard(
         onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (highlighted) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-        ),
+        containerColor = if (highlighted) pastelBg else stickerCardColor(),
+        shadowOffset = 2.dp,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -192,28 +195,29 @@ private fun HouseCard(h: LaundryHouse, highlighted: Boolean, onClick: () -> Unit
         ) {
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(h.name, style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        h.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (highlighted) pastelFg else MaterialTheme.colorScheme.onSurface,
+                    )
                     if (highlighted) {
-                        Spacer(Modifier.width(6.dp))
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
-                        ) {
-                            Text(
-                                "上次",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                            )
-                        }
+                        Spacer(Modifier.width(8.dp))
+                        StickerBadge("上次", containerColor = stickerCardColor(), contentColor = MaterialTheme.colorScheme.onSurface)
                     }
                 }
                 Text(
                     "${h.count} 台" + if (h.onlineUse) "" else " · 已停用",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (highlighted) pastelFg.copy(alpha = 0.82f)
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            Icon(
+                SketchChevronRight,
+                contentDescription = null,
+                tint = if (highlighted) pastelFg else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -234,7 +238,7 @@ private fun EmptyHint(text: String, actionLabel: String, action: () -> Unit) {
             modifier = Modifier.padding(horizontal = 32.dp),
         )
         Spacer(Modifier.height(16.dp))
-        FilledTonalButton(onClick = action) { Text(actionLabel) }
+        StickerButton(text = actionLabel, onClick = action)
     }
 }
 
@@ -247,7 +251,6 @@ private fun EmptyHint(text: String, actionLabel: String, action: () -> Unit) {
  */
 @Composable
 fun LaundryDevices(
-    glass: Boolean = false,
     store: LaundryStore,
     client: ShunshuiClient,
     info: LaundryStoreInfo,
@@ -256,12 +259,14 @@ fun LaundryDevices(
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val categories = info.categories
     var selected by rememberSaveable { mutableStateOf(0) }
     // categoryId → 设备列表；fetchAtMs 记录各类拉取时间（本地倒计时基准）
     val devices = remember { mutableStateMapOf<Int, List<LaundryDevice>>() }
     val fetchAtMs = remember { mutableStateMapOf<Int, Long>() }
     var loading by remember { mutableStateOf(categories.isNotEmpty()) }
+    var refreshing by remember { mutableStateOf(false) }
     var tick by remember { mutableStateOf(0) }
 
     val currentCategory = categories.getOrNull(selected) ?: categories.firstOrNull()
@@ -286,18 +291,21 @@ fun LaundryDevices(
         LaundryWidgetProvider.updateAll(context)
     }
 
-    suspend fun fetchCategory(catId: Int) {
-        runCatching { client.pagedDevices(info.storeId, house.id, catId) }
-            .onSuccess { list ->
-                devices[catId] = list
-                fetchAtMs[catId] = System.currentTimeMillis()
-                store.saveSnapshot(info.storeId, house.id, list)
-                refreshWidget()
-            }
-            .onFailure { showSnackbar(it.message ?: "网络请求失败") }
+    /** 拉取某分类；返回失败文案（成功为 null）。notifyError 仅在手动刷新时弹 Toast，轮询静默。 */
+    suspend fun fetchCategory(catId: Int, notifyError: Boolean = false): String? {
+        val res = runCatching { client.pagedDevices(info.storeId, house.id, catId) }
+        res.onSuccess { list ->
+            devices[catId] = list
+            fetchAtMs[catId] = System.currentTimeMillis()
+            store.saveSnapshot(info.storeId, house.id, list)
+            refreshWidget()
+        }
+        val err = res.exceptionOrNull()?.let { it.message ?: "网络请求失败" }
+        if (err != null && notifyError) showSnackbar(err)
+        return err
     }
 
-    // 首次进入：缓存快照先上屏，再逐分类拉全
+    // 首次进入：缓存快照先上屏，再逐分类拉全；全部失败且无缓存时只提示一次
     LaunchedEffect(house.id) {
         store.loadSnapshot(info.storeId, house.id)?.let { (cached, at) ->
             if (devices.isEmpty() && cached.isNotEmpty()) {
@@ -308,15 +316,21 @@ fun LaundryDevices(
                 loading = false
             }
         }
-        categories.forEach { cat -> fetchCategory(cat.id) }
+        var firstError: String? = null
+        categories.forEach { cat ->
+            fetchCategory(cat.id)?.let { if (firstError == null) firstError = it }
+        }
         loading = false
+        if (firstError != null && devices.values.all { it.isEmpty() }) {
+            showSnackbar(firstError ?: "网络请求失败")
+        }
     }
 
-    // 60s 校准轮询：倒计时本地每秒自减，每分钟向服务端校准一次（只重拉当前选中分类）
+    // 60s 校准轮询：倒计时本地每秒自减，每分钟向服务端校准一次（只重拉当前选中分类；失败静默）
     LaunchedEffect(house.id, selected) {
         while (isActive) {
             delay(60_000)
-            currentCategory?.let { fetchCategory(it.id) }
+            currentCategory?.let { fetchCategory(it.id, notifyError = false) }
         }
     }
 
@@ -329,37 +343,44 @@ fun LaundryDevices(
     }
 
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(SketchArrowBack, contentDescription = "返回")
-            }
-            Column {
-                Text(house.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text(
-                    "数据更新于 " + (currentCategory?.let { fetchAtMs[it.id] }?.let { formatClock(it) } ?: "—"),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        CampusTopBar(
+            title = house.name,
+            onBack = onBack,
+            actions = {
+                IconButton(
+                    onClick = {
+                        val cat = currentCategory ?: return@IconButton
+                        scope.launch {
+                            refreshing = true
+                            fetchCategory(cat.id, notifyError = true)
+                            refreshing = false
+                        }
+                    },
+                    enabled = !refreshing,
+                ) {
+                    if (refreshing) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(SketchRefresh, contentDescription = "刷新")
+                    }
+                }
+            },
+        )
 
         // 分类切换：只有 1 类时隐藏（单分类门店）
         if (categories.size > 1) {
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 items(categories.size) { i ->
                     val cat = categories[i]
                     val list = devices[cat.id].orEmpty()
                     val idle = list.count { it.status == DeviceStatus.IDLE }
-                    FilterChip(
+                    StickerChip(
+                        label = "${cat.name} $idle/${list.size}",
                         selected = i == selected,
                         onClick = { selected = i },
-                        label = { Text("${cat.name} $idle/${list.size}") },
                     )
                 }
             }
@@ -394,8 +415,9 @@ fun LaundryDevices(
                 textAlign = TextAlign.Center,
             )
         } else {
+            val updated = currentCategory?.let { fetchAtMs[it.id] }?.let { formatClock(it) } ?: "—"
             Text(
-                "空闲 $idleCount / 共 ${list.size}",
+                "空闲 $idleCount / 共 ${list.size} · $updated 更新",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -410,9 +432,12 @@ fun LaundryDevices(
                 items(sorted, key = { it.id }) { d ->
                     // tick 作为参数传入保证每秒重组：倒计时本地流逝，每 60s 向服务端校准
                     val remain = remainNow(d, fetchAtMs[d.categoryId] ?: 0L, tick)
-                    DeviceCard(d, remainSec = remain) {
-                        val opened = LaundryJump.openInMiniProgram(context, d.actionCode)
-                        if (!opened) showSnackbar("跳转失败，链接已复制，可在微信内打开")
+                    // 设备增删 / 空闲排序变化时平滑移动，不再瞬移
+                    androidx.compose.foundation.layout.Box(Modifier.animateItem()) {
+                        DeviceCard(d, remainSec = remain) {
+                            val opened = LaundryJump.openInMiniProgram(context, d.actionCode)
+                            if (!opened) showSnackbar("跳转失败，链接已复制，可在微信内打开")
+                        }
                     }
                 }
             }
@@ -426,24 +451,44 @@ private fun remainNow(d: LaundryDevice, nowMs: Long, tick: Int): Int {
     return (d.remainSeconds - elapsed).coerceAtLeast(0)
 }
 
-/** 设备卡片：名称 / 状态 / 剩余时间 / 去开洗。 */
+/** 设备卡片：名称 / 状态 / 剩余时间 / 去开洗；空闲绿、运行橙贴纸面。 */
 @Composable
 private fun DeviceCard(d: LaundryDevice, remainSec: Int, onWash: () -> Unit) {
-    Card(
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-        ),
+    val cs = MaterialTheme.colorScheme
+    val idle = d.online && d.status == DeviceStatus.IDLE
+    val running = d.online && d.status == DeviceStatus.RUNNING
+    val (greenBg, greenFg) = coursePaletteColors(4)
+    val (orangeBg, orangeFg) = coursePaletteColors(2)
+    val bg = when {
+        idle -> greenBg
+        running -> orangeBg
+        else -> stickerCardColor()
+    }
+    val fg = when {
+        idle -> greenFg
+        running -> orangeFg
+        else -> cs.onSurface
+    }
+    StickerCard(
+        modifier = Modifier.fillMaxWidth(),
+        containerColor = bg,
+        shadowOffset = 2.dp,
     ) {
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     d.title,
                     style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = fg,
                     modifier = Modifier.weight(1f),
                     maxLines = 1,
                 )
-                StatusDot(d.status, d.online)
+                Box(
+                    Modifier
+                        .size(9.dp)
+                        .background(fg.copy(alpha = if (idle || running) 0.85f else 0.5f), RoundedCornerShape(50))
+                )
             }
             Spacer(Modifier.height(6.dp))
             Text(
@@ -455,35 +500,24 @@ private fun DeviceCard(d: LaundryDevice, remainSec: Int, onWash: () -> Unit) {
                     else -> "未知"
                 },
                 style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
                 color = when {
-                    !d.online -> MaterialTheme.colorScheme.onSurfaceVariant
-                    d.status == DeviceStatus.IDLE -> MaterialTheme.colorScheme.primary
-                    d.status == DeviceStatus.RUNNING -> MaterialTheme.colorScheme.tertiary
-                    d.status == DeviceStatus.PROTECTING -> MaterialTheme.colorScheme.onSurfaceVariant
-                    else -> MaterialTheme.colorScheme.error
+                    idle || running -> fg
+                    !d.online -> cs.onSurfaceVariant
+                    d.status == DeviceStatus.PROTECTING -> cs.onSurfaceVariant
+                    else -> cs.error
                 },
             )
             Spacer(Modifier.height(8.dp))
-            FilledTonalButton(
+            StickerButton(
+                text = "去开洗",
                 onClick = onWash,
                 enabled = d.online && d.actionCode.isNotBlank(),
+                variant = if (idle) StickerButtonVariant.Primary else StickerButtonVariant.Secondary,
                 modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(vertical = 4.dp),
-            ) { Text("去开洗") }
+            )
         }
     }
-}
-
-@Composable
-private fun StatusDot(status: DeviceStatus, online: Boolean) {
-    val color = when {
-        !online -> MaterialTheme.colorScheme.outline
-        status == DeviceStatus.IDLE -> MaterialTheme.colorScheme.primary
-        status == DeviceStatus.RUNNING -> MaterialTheme.colorScheme.tertiary
-        status == DeviceStatus.PROTECTING -> MaterialTheme.colorScheme.outline
-        else -> MaterialTheme.colorScheme.error
-    }
-    Box(Modifier.size(8.dp).background(color, RoundedCornerShape(50)))
 }
 
 private fun formatRemain(sec: Int): String = "%d:%02d".format(sec / 60, sec % 60)

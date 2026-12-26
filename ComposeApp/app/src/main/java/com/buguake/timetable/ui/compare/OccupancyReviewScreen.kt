@@ -39,9 +39,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -49,10 +51,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.buguake.timetable.schedule.OccupancyParser
+import com.buguake.timetable.data.WEEKDAY_SHORT_NAMES
 import com.buguake.timetable.ui.theme.Haptics
 import kotlin.math.roundToInt
 
-private val DAY_LABELS = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 
 /** 截图识别的原始结果（校正界面输入，grid 供叠加与校正网格初始化）。 */
 data class OccupancyDetection(
@@ -67,7 +69,6 @@ data class OccupancyDetection(
 @Composable
 fun OccupancyReviewScreen(
     detection: OccupancyDetection,
-    glass: Boolean = false,
     onSave: (name: String, dayCount: Int, blocks: List<CompareBlock>) -> Unit,
     onCancel: () -> Unit,
 ) {
@@ -104,19 +105,10 @@ fun OccupancyReviewScreen(
             .padding(horizontal = 16.dp),
     ) {
         // 页头：返回 + 标题（与其它二/三级页统一）
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            IconButton(onClick = { Haptics.tick(context); onCancel() }) {
-                Icon(SketchArrowBack, contentDescription = "返回")
-            }
-            Text(
-                "识别结果校正",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-            )
-        }
+        PageTopBar(
+            title = "识别结果校正",
+            onBack = { Haptics.tick(context); onCancel() },
+        )
         Text(
             "算法只保证大概，请对照原图点选修正：填色格 = 有课。确认后保存。",
             style = MaterialTheme.typography.bodySmall,
@@ -142,13 +134,15 @@ fun OccupancyReviewScreen(
             Spacer(Modifier.height(12.dp))
         }
 
-        // 校正网格：固定 周一~周日 × 1~12 节
+        // 校正网格：固定 周一~周日 × 1~12 节（贴纸色块：有课品牌底荧光字 / 空闲绿）
         val displaySections = 12
+        val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+        val (freeBg, freeFg) = courseBlockColors(4, dark)
         Row {
-            Column(Modifier.width(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.width(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Spacer(Modifier.height(22.dp))
                 repeat(displaySections) { row ->
-                    Box(Modifier.height(30.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.height(36.dp), contentAlignment = Alignment.Center) {
                         Text(
                             "${row + 1}",
                             style = MaterialTheme.typography.labelSmall,
@@ -157,13 +151,14 @@ fun OccupancyReviewScreen(
                     }
                 }
             }
-            Column {
-                Row {
+            Column(Modifier.weight(1f)) {
+                Row(Modifier.fillMaxWidth()) {
                     repeat(7) { d ->
-                        Box(Modifier.width(44.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.weight(1f).height(22.dp), contentAlignment = Alignment.Center) {
                             Text(
-                                DAY_LABELS[d],
+                                WEEKDAY_SHORT_NAMES[d],
                                 style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
                                 color = if (d < coveredDays) MaterialTheme.colorScheme.primary
                                 else MaterialTheme.colorScheme.outlineVariant,
                             )
@@ -171,21 +166,22 @@ fun OccupancyReviewScreen(
                     }
                 }
                 repeat(displaySections) { row ->
-                    Row {
+                    Row(Modifier.fillMaxWidth()) {
                         repeat(7) { day ->
                             val covered = day < coveredDays
                             val on = (day + 1) * 100L + (row + 1) in occupied
                             Box(
                                 Modifier
-                                    .padding(1.dp)
-                                    .size(width = 42.dp, height = 30.dp)
+                                    .padding(1.5.dp)
+                                    .weight(1f)
+                                    .height(36.dp)
+                                    .clip(RoundedCornerShape(6.dp))
                                     .background(
                                         when {
-                                            on -> MaterialTheme.colorScheme.primaryContainer
-                                            covered -> MaterialTheme.colorScheme.surfaceContainerLow
-                                            else -> MaterialTheme.colorScheme.surfaceContainerLowest
+                                            on -> MaterialTheme.colorScheme.secondaryContainer
+                                            covered -> freeBg
+                                            else -> MaterialTheme.colorScheme.surfaceContainerLow
                                         },
-                                        RoundedCornerShape(4.dp),
                                     )
                                     .clickable { toggle(day + 1, row + 1) },
                                 contentAlignment = Alignment.Center,
@@ -193,8 +189,9 @@ fun OccupancyReviewScreen(
                                 if (on) {
                                     Text(
                                         "课",
-                                        fontSize = 10.sp,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
                                     )
                                 }
                             }
@@ -207,25 +204,34 @@ fun OccupancyReviewScreen(
         Spacer(Modifier.height(8.dp))
         if (grid.dayCount < 7) {
             Text(
-                "截图识别到 ${grid.dayCount} 天；表头变淡的天未入镜，勾选后会自动纳入对比。",
+                "截图识别到 ${grid.dayCount} 天；表头变淡的天未入镜，点一下该天任意格子会自动纳入对比。",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 
         Spacer(Modifier.height(12.dp))
-        OutlinedTextField(
+        StickerTextField(
             value = name,
             onValueChange = { name = it },
-            label = { Text("课表名称（如：张三）") },
-            singleLine = true,
+            placeholder = "课表名称（如：张三）",
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(12.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = onCancel) { Text("取消") }
-            Spacer(Modifier.width(8.dp))
-            Button(
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            StickerButton(
+                text = "取消",
+                onClick = onCancel,
+                variant = StickerButtonVariant.Secondary,
+                modifier = Modifier.weight(1f),
+            )
+            StickerButton(
+                text = "保存",
+                modifier = Modifier.weight(1f),
                 onClick = {
                     val blocks = occupied.map { key ->
                         CompareBlock(
@@ -236,7 +242,7 @@ fun OccupancyReviewScreen(
                     }
                     onSave(name.ifBlank { "对比课表" }, coveredDays, blocks)
                 },
-            ) { Text("保存") }
+            )
         }
         Spacer(Modifier.height(24.dp))
     }

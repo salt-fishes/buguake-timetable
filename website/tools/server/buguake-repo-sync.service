@@ -1,0 +1,12 @@
+[Unit]
+Description=Sync bu gua ke import-source mirror (shiguang_warehouse)
+Documentation=https://schedule.saltfish.top
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/buguake-sync-repo.sh
+TimeoutStartSec=600
+Nice=10
+IOSchedulingClass=idle

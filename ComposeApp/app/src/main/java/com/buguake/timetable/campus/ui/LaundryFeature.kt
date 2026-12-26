@@ -7,6 +7,7 @@ import com.buguake.timetable.campus.laundry.LaundryHouse
 import com.buguake.timetable.campus.laundry.LaundryStore
 import com.buguake.timetable.campus.laundry.LaundryStoreInfo
 import com.buguake.timetable.campus.laundry.ShunshuiClient
+import com.buguake.timetable.ui.theme.PageStepHost
 
 /** 洗衣房内部步骤（二级 = 主页 / 门店选择，三级 = 设备状态）。 */
 private sealed interface LaundryStep {
@@ -27,7 +28,6 @@ private sealed interface LaundryStep {
  */
 @Composable
 fun LaundryFeature(
-    glass: Boolean = false,
     showSnackbar: (String) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -58,9 +58,14 @@ fun LaundryFeature(
     // 自动直达只做一次：用户从设备页返回主页后不再强行跳回
     var autoOpened by remember { mutableStateOf(initialStep is LaundryStep.Devices) }
 
-    BackHandler(enabled = step !is LaundryStep.Devices) { onBack() }
+    // 顶栏 / 系统返回 / 侧滑返回统一走同一套层级：设备页或选店页 → 洗衣房主页 → 校园首页
+    fun goBack() {
+        if (step is LaundryStep.Home) onBack() else step = LaundryStep.Home
+    }
 
-    CampusStepHost(
+    BackHandler(enabled = true) { goBack() }
+
+    PageStepHost(
         step = step,
         depth = {
             when (it) {
@@ -69,17 +74,17 @@ fun LaundryFeature(
                 is LaundryStep.Devices -> 1
             }
         },
-        onBack = { step = LaundryStep.Home },
+        label = "campusStep",
+        onBack = { goBack() },
     ) { current ->
         when (current) {
             LaundryStep.Home -> LaundryHome(
-                glass = glass,
                 store = store,
                 client = client,
                 showSnackbar = showSnackbar,
                 onPickStore = { step = LaundryStep.Picker },
                 onOpenHouse = { house, info -> step = LaundryStep.Devices(house, info) },
-                onBack = onBack,
+                onBack = { goBack() },
                 onInfoLoaded = { loaded ->
                     val d = store.defaultStore()
                     if (!autoOpened && loaded != null && loaded.houses.isEmpty() && d != null) {
@@ -90,7 +95,6 @@ fun LaundryFeature(
             )
 
             LaundryStep.Picker -> LaundryStorePicker(
-                glass = glass,
                 store = store,
                 client = client,
                 showSnackbar = showSnackbar,
@@ -103,7 +107,6 @@ fun LaundryFeature(
             )
 
             is LaundryStep.Devices -> LaundryDevices(
-                glass = glass,
                 store = store,
                 client = client,
                 info = current.info,

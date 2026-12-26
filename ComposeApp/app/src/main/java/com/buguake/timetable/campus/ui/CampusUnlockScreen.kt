@@ -6,6 +6,15 @@ import android.Manifest
 import android.bluetooth.BluetoothAdapter
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,7 +30,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -36,6 +47,7 @@ import com.buguake.timetable.campus.CampusSyncPolicy
 import com.buguake.timetable.campus.YmLock
 import com.buguake.timetable.campus.YmSchool
 import com.buguake.timetable.campus.YmSession
+import com.buguake.timetable.campus.YunmeiAuth
 import com.buguake.timetable.campus.YunmeiAuthException
 import com.buguake.timetable.campus.YunmeiClient
 import com.buguake.timetable.campus.httpPost
@@ -58,15 +70,14 @@ import kotlinx.coroutines.withContext
  * 账号密码与门锁密钥只存本机（Keystore 加密），直连云莓服务器，本应用不中转、不上传。
  *
  * 结构说明（整页重写版）：状态与业务逻辑全部收敛在根 composable，
- * 主页面 / 数据详情页是两个无状态的内容段，由 [CampusStepHost] 统一转场；
+ * 主页面 / 数据详情页是两个无状态的内容段，由 [PageStepHost] 统一转场；
  * 不再使用内层 Scaffold 与嵌套交叉淡入，学校选择对话框提到步骤宿主之外，
  * 保证同一时刻只有一段内容在组合树里，互不叠放。
  */
-private enum class UnlockStep { Main, Data }
+private enum class UnlockStep { Main, Data, Register, Reset }
 
 @Composable
 fun CampusUnlockScreen(
-    glass: Boolean = false,
     showSnackbar: (String) -> Unit,
     autoUnlockSeq: Int = 0,
     /** 本次直达请求处理完（已下发开门或确认开不了）后回传序号，上层据此放行归零。 */
@@ -95,6 +106,21 @@ fun CampusUnlockScreen(
     var syncing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var schoolPicker by remember { mutableStateOf<List<YmSchool>?>(null) }
+    var showLogoutConfirm by remember { mutableStateOf(false) }
+
+    // ---- 注册 / 找回密码 ----
+    // 提示卡片：注册或登录成功但账号还没有宿舍门锁时，说明该找谁绑定（不是错误，用普通提示语气）
+    var authNotice by remember { mutableStateOf<String?>(null) }
+    // 短信验证码倒计时（秒）。放在根 composable，切到注册页/找回页不会重置
+    var smsLeft by remember { mutableIntStateOf(0) }
+    // 说明半屏：原理 / 隐私 / 免责都收在这里，页面本体不再堆长段小字
+    var showUnlockInfo by remember { mutableStateOf(false) }
+    LaunchedEffect(smsLeft) {
+        if (smsLeft > 0) {
+            delay(1_000)
+            smsLeft -= 1
+        }
+    }
 
     // ---- 开关（可选生物识别 + 开门后自动退出） ----
     var gateEnabled by remember { mutableStateOf(store.gateEnabled) }
@@ -332,28 +358,128 @@ fun CampusUnlockScreen(
         offline = false
     }
 
+    /**
+     * 登录并落地门锁。注册 / 找回密码成功后也复用同一条链路，[justRegistered] 只影响文案。
+     *
+     * 登录成功但账号没有学校时**不清空密码**：新注册账号要等宿管/寝室长加入宿舍名单，
+     * 用户回来点一次「登录」即可，不必重新输入。
+     */
+    suspend fun loginCore(user: String, pwd: String, justRegistered: Boolean) {
+        busy = true
+        error = null
+        authNotice = null
+        try {
+            val (fresh, schools) = withContext(Dispatchers.IO) {
+                YunmeiClient.login(user, pwd, { u, f, h -> httpPost(u, f, h) })
+            }
+            client = fresh
+            when {
+                schools.isEmpty() -> {
+                    authNotice = if (justRegistered) {
+                        "账号已创建，还没有宿舍门锁。请让宿管把你加入宿舍名单后再登录。"
+                    } else {
+                        "账号还没有宿舍门锁。请让宿管把你加入宿舍名单后再同步。"
+                    }
+                }
+                schools.size == 1 -> {
+                    persistLogin(fresh, schools.first())
+                    password = ""
+                    showSnackbar(if (justRegistered) "注册成功，门锁已同步" else "登录成功")
+                }
+                else -> {
+                    password = ""
+                    schoolPicker = schools
+                }
+            }
+        } catch (t: CancellationException) {
+            throw t
+        } catch (t: Throwable) {
+            error = if (justRegistered) {
+                "注册成功，但自动登录失败：${t.message ?: "未知错误"}，请手动登录"
+            } else {
+                t.message ?: "登录失败"
+            }
+        }
+        busy = false
+    }
+
     /** 首次登录（无缓存时的手动登录）。 */
     fun doLogin() {
+        val user = account.trim()
+        val pwd = password
+        scope.launch { loginCore(user, pwd, justRegistered = false) }
+    }
+
+    /** 注册：成功后自动用同一密码登录，直接走现有的门锁同步链路。 */
+    fun doRegister(tel: String, realName: String, pwd: String, code: String) {
         scope.launch {
             busy = true
             error = null
+            authNotice = null
             try {
-                val (fresh, schools) = withContext(Dispatchers.IO) {
-                    YunmeiClient.login(account.trim(), password, { u, f, h -> httpPost(u, f, h) })
+                val msg = withContext(Dispatchers.IO) {
+                    YunmeiAuth.register(tel, realName, code, pwd, { u, f, h -> httpPost(u, f, h) })
                 }
-                client = fresh
-                when {
-                    schools.isEmpty() -> error = "账号未绑定学校"
-                    schools.size == 1 -> persistLogin(fresh, schools.first())
-                    else -> schoolPicker = schools
-                }
-                password = ""
+                account = tel
+                password = pwd
+                step = UnlockStep.Main
+                showSnackbar(msg.ifBlank { "注册成功" })
+                loginCore(tel, pwd, justRegistered = true)
             } catch (t: CancellationException) {
                 throw t
             } catch (t: Throwable) {
-                error = t.message ?: "登录失败"
+                error = t.message ?: "注册失败"
+            } finally {
+                busy = false
             }
-            busy = false
+        }
+    }
+
+    /** 找回密码：重设成功后同样自动登录，避免用户再输一次新密码。 */
+    fun doResetPassword(tel: String, code: String, newPwd: String) {
+        scope.launch {
+            busy = true
+            error = null
+            authNotice = null
+            try {
+                val msg = withContext(Dispatchers.IO) {
+                    YunmeiAuth.resetPassword(tel, code, newPwd, { u, f, h -> httpPost(u, f, h) })
+                }
+                account = tel
+                password = newPwd
+                step = UnlockStep.Main
+                showSnackbar(msg.ifBlank { "密码已重置" })
+                loginCore(tel, newPwd, justRegistered = false)
+            } catch (t: CancellationException) {
+                throw t
+            } catch (t: Throwable) {
+                error = t.message ?: "密码重置失败"
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    /** 发短信验证码：成功后开始 60 秒倒计时；失败原样展示服务端 msg。 */
+    fun sendCode(tel: String) {
+        val invalid = YunmeiAuth.phoneError(tel)
+        if (invalid != null) {
+            showSnackbar(invalid)
+            return
+        }
+        if (smsLeft > 0) return
+        scope.launch {
+            try {
+                val msg = withContext(Dispatchers.IO) {
+                    YunmeiAuth.sendCode(tel, { u, f, h -> httpPost(u, f, h) })
+                }
+                smsLeft = 60
+                showSnackbar(msg.ifBlank { "验证码已发送" })
+            } catch (t: CancellationException) {
+                throw t
+            } catch (t: Throwable) {
+                showSnackbar(t.message ?: "验证码发送失败")
+            }
         }
     }
 
@@ -380,6 +506,8 @@ fun CampusUnlockScreen(
         offline = false
         lastSyncAt = 0L
         error = null
+        authNotice = null
+        password = ""
         if (relogin) account = store.lastAccount()
     }
 
@@ -415,157 +543,181 @@ fun CampusUnlockScreen(
 
     // ---- 页面内容段：主页与数据详情，同一时刻只有一段在组合树里 ----
 
-    CampusStepHost(
+    PageStepHost(
         step = step,
         depth = { if (it == UnlockStep.Main) 0 else 1 },
+        label = "unlockStep",
         onBack = { step = UnlockStep.Main },
     ) { current ->
         when (current) {
-            UnlockStep.Main -> UnlockPageSurface(glass) {
-                // 页头：返回 + 标题 + 数据详情入口
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                ) {
-                    IconButton(onClick = onBack) {
-                        Icon(SketchArrowBack, contentDescription = "返回")
-                    }
-                    Column(Modifier.weight(1f).padding(start = 4.dp)) {
-                        Text(
-                            "宿舍开门",
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            "一次登录后本机开门，日常无需联网",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (locks.isNotEmpty()) {
-                        IconButton(onClick = { step = UnlockStep.Data }) {
-                            Icon(SketchInfo, contentDescription = "数据详情")
+            UnlockStep.Main -> UnlockPageSurface() {
+                // 页头：返回 + 标题 + 说明（数据详情放在已登录的状态行里）
+                CampusTopBar(
+                    title = "宿舍开门",
+                    onBack = onBack,
+                    actions = {
+                        IconButton(onClick = { showUnlockInfo = true }) {
+                            Icon(SketchInfo, contentDescription = "说明")
                         }
-                    }
-                }
+                    },
+                )
 
                 if (locks.isEmpty()) {
                     UnlockEmptySection(
                         saved = saved,
                         busy = busy,
                         error = error,
+                        notice = authNotice,
                         account = account,
-                        onAccountChange = { account = it },
+                        onAccountChange = { account = it; error = null },
                         password = password,
                         onPasswordChange = { password = it },
                         onLogin = { doLogin() },
                         onRetrySync = { syncNow() },
                         onRelogin = { signOut(relogin = true) },
+                        onRegister = { error = null; authNotice = null; step = UnlockStep.Register },
+                        onForgot = { error = null; authNotice = null; step = UnlockStep.Reset },
                     )
                 } else {
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(2.dp))
 
-                    // 学校 / 同步状态行 + 同步 / 退出登录
+                    // 学校 + 同步状态 + 图标动作（刷新 / 数据详情 / 退出）
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(
                                 saved?.schoolName.orEmpty(),
                                 style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             )
                             Text(
-                                if (offline) "离线缓存 · ${syncTimeText(lastSyncAt)}"
-                                else "已同步 · ${syncTimeText(lastSyncAt)}",
+                                if (offline) "离线 · ${syncTimeText(lastSyncAt)}"
+                                else syncTimeText(lastSyncAt),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (offline) MaterialTheme.colorScheme.error
                                 else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        TextButton(onClick = { syncNow() }, enabled = !busy) {
-                            Text(if (busy) "同步中…" else "同步门锁")
+                        // 同步中刷新图标持续旋转（比换成一个转圈更连贯）
+                        val spin = remember { Animatable(0f) }
+                        LaunchedEffect(busy) {
+                            if (busy && AppMotion.enabled) {
+                                while (true) {
+                                    spin.snapTo(0f)
+                                    spin.animateTo(360f, tween(900, easing = LinearEasing))
+                                }
+                            } else {
+                                spin.snapTo(0f)
+                            }
                         }
-                        TextButton(onClick = { signOut(relogin = true) }) { Text("退出登录") }
+                        IconButton(onClick = { syncNow() }, enabled = !busy) {
+                            Icon(
+                                SketchRefresh,
+                                contentDescription = if (busy) "同步中" else "同步门锁",
+                                modifier = Modifier.graphicsLayer { rotationZ = spin.value },
+                            )
+                        }
+                        IconButton(onClick = { step = UnlockStep.Data }) {
+                            Icon(SketchList, contentDescription = "数据详情")
+                        }
+                        IconButton(onClick = { showLogoutConfirm = true }) {
+                            Icon(SketchLogout, contentDescription = "退出登录")
+                        }
                     }
 
-                    error?.let {
-                        Text(
-                            it,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(bottom = 6.dp),
-                        )
+                    AnimatedVisibility(
+                        visible = error != null,
+                        enter = fadeIn(AppMotion.effectsFast()) + expandVertically(AppMotion.spatialFast()),
+                        exit = fadeOut(AppMotion.effectsFast()) + shrinkVertically(AppMotion.spatialFast()),
+                    ) {
+                        error?.let {
+                            Text(
+                                it,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(bottom = 6.dp),
+                            )
+                        }
                     }
 
-                    // 开门进行时状态行
+                    // 开门进行时：一行进度（转圈 + 文案），不再占一整条进度条
                     val st = unlockState
                     if (st.phase.isNotBlank()) {
-                        Text(
-                            st.phase,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (st.failed) MaterialTheme.colorScheme.error
-                            else MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(vertical = 6.dp),
-                        )
-                    }
-                    if (st.running) {
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(vertical = 4.dp),
+                        ) {
+                            if (st.running) {
+                                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(8.dp))
+                            }
+                            Text(
+                                st.phase,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (st.failed) MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.primary,
+                            )
+                        }
                     }
 
-                    // 首次开锁学习提示：显著提示卡，避免把首次的扫描耗时当成故障
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                    // 首次开锁学习提示：一条可点的短标签，学习完成后自动消失
+                    val pendingLearn = remember(locks, st.done, saved?.updatedAt) {
+                        locks.any { store.learnedMac(it.label).isBlank() }
+                    }
+                    AnimatedVisibility(
+                        visible = pendingLearn,
+                        enter = fadeIn(AppMotion.effects()) + expandVertically(AppMotion.spatial()),
+                        exit = fadeOut(AppMotion.effectsFast()) + shrinkVertically(AppMotion.spatialFast()),
                     ) {
-                        Row(
-                            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.Top,
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+                            modifier = Modifier
+                                .padding(vertical = 4.dp)
+                                .clickable { showUnlockInfo = true },
                         ) {
-                            Icon(
-                                SketchInfo,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Column {
-                                Text(
-                                    "首次开锁需要学习门锁地址",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
+                            Row(
+                                Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    SketchInfo,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(13.dp),
                                 )
+                                Spacer(Modifier.width(5.dp))
                                 Text(
-                                    "第一次开门会先扫描并学习门锁的 MAC 地址（稍慢），" +
-                                        "学习完成后再次开锁直接连接、速度更快；每个门锁只需学习一次。",
+                                    "首次开锁需扫描",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(top = 2.dp),
+                                    color = MaterialTheme.colorScheme.primary,
                                 )
                             }
                         }
                     }
 
                     // 门锁列表（默认门锁置顶，点按即开门）
-                    saved?.orderedLocks.orEmpty().forEach { lock ->
-                        UnlockLockTile(
-                            lock = lock,
-                            isDefault = lock.label == defaultLabel,
-                            enabled = !st.running,
-                            onUnlock = { requestUnlock(lock) },
-                            onSetDefault = {
-                                Haptics.click(context)
-                                defaultLabel = lock.label
-                                store.setDefaultLock(lock.label)
-                                showSnackbar("已设为默认门锁")
-                            },
-                        )
+                    saved?.orderedLocks.orEmpty().forEachIndexed { index, lock ->
+                        StaggerIn(index) {
+                            UnlockLockTile(
+                                lock = lock,
+                                isDefault = lock.label == defaultLabel,
+                                enabled = !st.running,
+                                onUnlock = { requestUnlock(lock) },
+                                onSetDefault = {
+                                    Haptics.click(context)
+                                    defaultLabel = lock.label
+                                    store.setDefaultLock(lock.label)
+                                    showSnackbar("已设为默认门锁")
+                                },
+                            )
+                        }
                     }
 
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(6.dp))
                     UnlockSwitchRow(
+                        icon = SketchFace,
                         title = "开门前验证指纹/面容",
-                        subtitle = "开启后每次开门先验证，验证通过 60 秒内可连续开门；关闭则点按直接开",
                         checked = gateEnabled,
                         onCheckedChange = { want ->
                             if (want && !BiometricGate.canAuthenticate(context)) {
@@ -578,22 +730,44 @@ fun CampusUnlockScreen(
                         },
                     )
                     UnlockSwitchRow(
+                        icon = SketchLogout,
                         title = "开门后自动退出",
-                        subtitle = "开门成功后 3 秒关闭应用，适合从快捷方式进来即走",
                         checked = autoExit,
                         onCheckedChange = { want ->
                             autoExit = want
                             store.autoExitOnUnlock = want
                         },
                     )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "本机保存账号、密码与门锁密钥，日常开门不联网；" +
-                            "「长按应用图标 → 快速开锁」会用默认门锁直接开门。" +
-                            "第三方接口可能随云莓官方更新失效。",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 24.dp),
+                    Spacer(Modifier.height(16.dp))
+                }
+            }
+
+            UnlockStep.Register -> {
+                androidx.activity.compose.BackHandler { step = UnlockStep.Main }
+                UnlockPageSurface() {
+                    CampusRegisterContent(
+                        initialPhone = account,
+                        busy = busy,
+                        error = error,
+                        smsLeft = smsLeft,
+                        onBack = { step = UnlockStep.Main; error = null },
+                        onSendCode = { sendCode(it) },
+                        onSubmit = { tel, name, pwd, code -> doRegister(tel, name, pwd, code) },
+                    )
+                }
+            }
+
+            UnlockStep.Reset -> {
+                androidx.activity.compose.BackHandler { step = UnlockStep.Main }
+                UnlockPageSurface() {
+                    CampusResetContent(
+                        initialPhone = account,
+                        busy = busy,
+                        error = error,
+                        smsLeft = smsLeft,
+                        onBack = { step = UnlockStep.Main; error = null },
+                        onSendCode = { sendCode(it) },
+                        onSubmit = { tel, code, pwd -> doResetPassword(tel, code, pwd) },
                     )
                 }
             }
@@ -601,9 +775,10 @@ fun CampusUnlockScreen(
             UnlockStep.Data -> {
                 // 系统返回键：详情页先退回主页，再由上层退回校园首页
                 androidx.activity.compose.BackHandler { step = UnlockStep.Main }
-                UnlockPageSurface(glass) {
+                UnlockPageSurface() {
                     UnlockDataSection(
                         onBack = { step = UnlockStep.Main },
+                        onShowInfo = { showUnlockInfo = true },
                         account = client?.session?.account ?: account,
                         session = client?.session ?: saved?.let { s ->
                             YmSession(s.account, "", s.passwordMd5, s.userId).also { it.token = s.token }
@@ -622,33 +797,81 @@ fun CampusUnlockScreen(
 
     // ---- 多学校选择（手动登录时才会出现）：放在步骤宿主之外，转场不参与、不重建 ----
     schoolPicker?.let { schools ->
-        AlertDialog(
+        StickerDialog(
             onDismissRequest = { schoolPicker = null; busy = false },
-            title = { Text("选择学校") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    schools.forEach { school ->
-                        Text(
-                            school.name,
-                            style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    schoolPicker = null
-                                    pickSchool(school)
-                                }
-                                .padding(vertical = 10.dp),
-                        )
-                    }
+            title = "选择学校",
+            confirmText = "取消",
+            dismissText = null,
+            onConfirm = { schoolPicker = null; busy = false },
+            content = {
+                schools.forEach { school ->
+                    Text(
+                        school.name,
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                schoolPicker = null
+                                pickSchool(school)
+                            }
+                            .padding(vertical = 10.dp, horizontal = 4.dp),
+                    )
                 }
-            },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { schoolPicker = null; busy = false }) { Text("取消") }
             },
         )
     }
+
+    if (showLogoutConfirm) {
+        StickerDialog(
+            onDismissRequest = { showLogoutConfirm = false },
+            title = "退出登录",
+            text = "将清除本机保存的云莓账号凭据与门锁缓存，下次开门需要重新登录并同步。",
+            confirmText = "退出登录",
+            danger = true,
+            onConfirm = {
+                showLogoutConfirm = false
+                signOut(relogin = true)
+            },
+        )
+    }
+
+    if (showUnlockInfo) {
+        CampusInfoSheet(
+            title = "关于宿舍开门",
+            blocks = UNLOCK_INFO_BLOCKS,
+            onDismiss = { showUnlockInfo = false },
+        )
+    }
 }
+
+/** 宿舍开门的说明内容：从页面本体移出的原理 / 隐私 / 免责，集中在这里完整保留。 */
+private val UNLOCK_INFO_BLOCKS = listOf(
+    CampusInfoBlock(
+        "日常开门不联网",
+        "登录一次后，账号、密码与门锁密钥经 Android Keystore AES-256/GCM 加密只存本机；" +
+            "之后每次开门都在本机通过蓝牙完成，不再连接服务器。",
+    ),
+    CampusInfoBlock(
+        "首次开锁为什么慢",
+        "每把门锁第一次开门会先扫描并记住它的 MAC 地址，所以会慢一些；" +
+            "学习完成后再次开锁直接连接，速度更快。每个门锁只需学习一次。",
+    ),
+    CampusInfoBlock(
+        "指纹 / 面容验证",
+        "开启后每次开门先验证，验证通过 60 秒内可连续开门；关闭则点按直接开。",
+    ),
+    CampusInfoBlock(
+        "快速开锁与自动退出",
+        "长按桌面应用图标「快速开锁」会用默认门锁直接开门；" +
+            "开启「开门后自动退出」后，开门成功 3 秒关闭应用，适合从快捷方式进来即走。",
+    ),
+    CampusInfoBlock(
+        "接口说明",
+        "门锁数据来自云莓服务器接口，由第三方逆向所得，可能随官方客户端更新失效。" +
+            "本应用与云莓智能官方无关联，使用产生的任何后果由使用者自行承担。",
+    ),
+)
 
 /** 验证通过后的免重复验证窗口。 */
 private const val GATE_GRACE_MS = 60_000L
@@ -666,386 +889,6 @@ private fun syncTimeText(at: Long): String {
 }
 
 /**
- * 页面表面层：玻璃模式下透出全局背景，普通模式铺 surface；
+ * 页面表面层：自定义背景透出时透明，否则铺纸面 surface；
  * 内容为单列可滚动布局（不再用内层 Scaffold，避免多层嵌套测量）。
  */
-@Composable
-private fun UnlockPageSurface(
-    glass: Boolean,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(if (glass) Color.Transparent else MaterialTheme.colorScheme.surface)
-    ) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 104.dp),
-            content = content,
-        )
-    }
-}
-
-/** 无门锁缓存时的内容：首次登录表单，或「有凭据待同步」状态。 */
-@Composable
-private fun UnlockEmptySection(
-    saved: CampusSaved?,
-    busy: Boolean,
-    error: String?,
-    account: String,
-    onAccountChange: (String) -> Unit,
-    password: String,
-    onPasswordChange: (String) -> Unit,
-    onLogin: () -> Unit,
-    onRetrySync: () -> Unit,
-    onRelogin: () -> Unit,
-) {
-    Spacer(Modifier.height(20.dp))
-    if (saved == null) {
-        OutlinedTextField(
-            value = account,
-            onValueChange = onAccountChange,
-            label = { Text("云莓账号（学号）") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(10.dp))
-        OutlinedTextField(
-            value = password,
-            onValueChange = onPasswordChange,
-            label = { Text("密码") },
-            visualTransformation = PasswordVisualTransformation(),
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(16.dp))
-        Button(
-            onClick = onLogin,
-            enabled = !busy && account.isNotBlank() && password.isNotBlank(),
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text(if (busy) "登录中…" else "登录") }
-        Text(
-            "登录一次即可：账号、密码与门锁密钥只存在本机（Keystore 加密），" +
-                "之后开门全部在本机完成，不再连接服务器。",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 16.dp),
-        )
-        error?.let {
-            Text(
-                it,
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(top = 8.dp),
-            )
-        }
-    } else {
-        if (busy) {
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-            Text(
-                "正在同步门锁…",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(vertical = 8.dp),
-            )
-        } else {
-            Text(
-                error ?: "本机还没有门锁缓存",
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (error != null) MaterialTheme.colorScheme.error
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(12.dp))
-            Row {
-                Button(onClick = onRetrySync, enabled = !busy) { Text("重试同步") }
-                Spacer(Modifier.width(10.dp))
-                TextButton(onClick = onRelogin) { Text("重新登录") }
-            }
-        }
-    }
-}
-
-/** 门锁卡片：默认锁置顶加粗、点按开门、非默认可设为默认。 */
-@Composable
-private fun UnlockLockTile(
-    lock: YmLock,
-    isDefault: Boolean,
-    enabled: Boolean,
-    onUnlock: () -> Unit,
-    onSetDefault: () -> Unit,
-) {
-    Card(
-        onClick = onUnlock,
-        enabled = enabled,
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 5.dp),
-    ) {
-        Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    if (isDefault) "${lock.label} · 默认" else lock.label,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = if (isDefault) FontWeight.Bold else FontWeight.Normal,
-                )
-                Text(
-                    if (isDefault) "点按即开门（快捷方式也用它）" else "点按开门",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (!isDefault) {
-                TextButton(onClick = onSetDefault) { Text("设为默认") }
-            }
-            Text(
-                "开门",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-            )
-        }
-    }
-}
-
-/** 设置开关行：标题 + 说明 + Switch（切换带轻触感）。 */
-@Composable
-private fun UnlockSwitchRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    val context = LocalContext.current
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 6.dp),
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Switch(
-            checked = checked,
-            onCheckedChange = {
-                Haptics.tick(context)
-                onCheckedChange(it)
-            },
-        )
-    }
-}
-
-/** 数据详情页内容段：脱敏开关 + 账号 / 学校 / 门锁全部数据。 */
-@Composable
-private fun UnlockDataSection(
-    onBack: () -> Unit,
-    account: String,
-    session: YmSession?,
-    school: YmSchool?,
-    schoolToken: String,
-    locks: List<YmLock>,
-    learnedMac: (YmLock) -> String,
-) {
-    var reveal by remember { mutableStateOf(false) }
-
-    // 页头：返回 + 标题
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-    ) {
-        IconButton(onClick = onBack) {
-            Icon(SketchArrowBack, contentDescription = "返回")
-        }
-        Column(Modifier.weight(1f).padding(start = 4.dp)) {
-            Text(
-                "数据详情",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-            )
-            Text(
-                "本次登录后从云莓获取的全部数据",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-
-    Spacer(Modifier.height(8.dp))
-    Card(
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-        ),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("显示敏感信息", style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    if (reveal) "token / secret / MAC 已明文展示" else "默认以圆点脱敏",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Switch(checked = reveal, onCheckedChange = { reveal = it })
-        }
-    }
-
-    // ---- 账号 ----
-    DataSectionTitle("账号")
-    DataCard {
-        DataLine("云莓账号", maskSecret(account, reveal))
-        CardDivider()
-        DataLine("用户 ID", maskSecret(session?.userId ?: "", reveal))
-        CardDivider()
-        DataLine("账号 MD5", maskSecret(session?.accountMd5 ?: "", reveal), mono = true)
-        CardDivider()
-        DataLine("密码 MD5", maskSecret(session?.passwordMd5 ?: "", reveal), mono = true)
-        CardDivider()
-        DataLine("会话 token", maskSecret(session?.token ?: "", reveal), mono = true)
-    }
-
-    // ---- 学校 / 服务器 ----
-    DataSectionTitle("学校 / 服务器")
-    DataCard {
-        DataLine("学校名称", school?.name ?: "—")
-        CardDivider()
-        DataLine("学校编号", school?.schoolNo ?: "—")
-        CardDivider()
-        DataLine("服务器地址", school?.serverUrl ?: "—", mono = true)
-        CardDivider()
-        DataLine("学校 token", maskSecret(schoolToken.ifBlank { school?.token ?: "" }, reveal), mono = true)
-    }
-
-    // ---- 门锁 ----
-    DataSectionTitle("门锁（${locks.size} 把）")
-    if (locks.isEmpty()) {
-        DataCard { DataLine("门锁", "账号下没有绑定的门锁") }
-    } else {
-        locks.forEachIndexed { index, lock ->
-            val learned = learnedMac(lock)
-            val macText = when {
-                learned.isNotBlank() -> learned
-                lock.mac.isNotBlank() -> lock.mac
-                else -> ""
-            }
-            val macHint = when {
-                learned.isNotBlank() -> "本地已学习（快速连接）"
-                lock.mac.isNotBlank() -> "服务器下发 lockNo（非真实 MAC，需扫描）"
-                else -> "暂无"
-            }
-            DataCard {
-                DataLine("门锁 ${index + 1}", lock.label)
-                CardDivider()
-                DataLine("服务 UUID", lock.serviceUuid, mono = true)
-                CardDivider()
-                DataLine("写特征 UUID", lock.writeCharUuid, mono = true)
-                CardDivider()
-                DataLine("通知特征 UUID", lock.notifyCharUuid, mono = true)
-                CardDivider()
-                DataLine("secret", maskSecret(lock.secret, reveal), mono = true)
-                CardDivider()
-                DataLine("MAC", maskSecret(macText, reveal), mono = true, hint = macHint)
-            }
-        }
-    }
-
-    Text(
-        "以上数据均来自云莓服务器接口，仅保存在本机；接口为第三方逆向所得，可能随官方客户端更新而变化。",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 16.dp, bottom = 24.dp),
-    )
-}
-
-@Composable
-private fun DataSectionTitle(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.titleSmall,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(top = 20.dp, bottom = 8.dp),
-    )
-}
-
-@Composable
-private fun DataCard(content: @Composable ColumnScope.() -> Unit) {
-    Card(
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-        ),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), content = content)
-    }
-}
-
-@Composable
-private fun DataLine(
-    label: String,
-    value: String,
-    mono: Boolean = false,
-    hint: String? = null,
-) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
-        Row(verticalAlignment = Alignment.Top) {
-            Text(
-                label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.width(104.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            SelectionContainer(Modifier.weight(1f)) {
-                Text(
-                    value.ifBlank { "—" },
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontFamily = if (mono) FontFamily.Monospace else null,
-                )
-            }
-        }
-        hint?.let {
-            Text(
-                it,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 112.dp, top = 2.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun CardDivider() {
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-}
-
-/** 默认脱敏：保留首尾各 3 位，中间以圆点代替；开启明文后原样返回。 */
-private fun maskSecret(value: String, reveal: Boolean): String {
-    if (value.isBlank()) return ""
-    if (reveal) return value
-    if (value.length <= 6) return "•".repeat(value.length.coerceAtLeast(4))
-    return value.take(3) + "•".repeat((value.length - 6).coerceAtMost(12)) + value.takeLast(3)
-}

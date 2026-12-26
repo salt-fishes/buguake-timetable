@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
@@ -24,7 +25,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.buguake.timetable.data.WEEKDAY_SHORT_NAMES
 import com.buguake.timetable.data.WeekCalculator
+import com.buguake.timetable.ui.theme.StickerDialog
+import com.buguake.timetable.ui.theme.stickerBorderColor
+import com.buguake.timetable.ui.theme.stickerShadow
+import com.buguake.timetable.ui.theme.stickerShadowColor
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -32,7 +38,6 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
 private val DATE_FMT = DateTimeFormatter.ofPattern("M月d日")
-private val DAY_NAMES = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 
 /**
  * 按日期调课弹窗：选「被调日期 → 调到日期」（任意日期，可跨周），落点当天课程直接覆盖。
@@ -55,39 +60,38 @@ fun MoveDayDialog(
     val toDay = toDate.dayOfWeek.value
     val sameSlot = fromWeek == toWeek && fromDay == toDay
 
-    AlertDialog(
+    StickerDialog(
         onDismissRequest = onDismiss,
-        title = { Text("按日期调课") },
-        text = {
-            Column {
-                DateSlot("把哪一天的课调走？", fromDate, fromWeek) { pickingFrom = true }
-                Row(
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                    modifier = Modifier.padding(vertical = 2.dp),
-                ) {
-                    Text(
-                        "↓ 调到",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                DateSlot("调到哪一天？", toDate, toWeek) { pickingTo = true }
+        title = "按日期调课",
+        confirmText = "确认调课",
+        dismissText = "取消",
+        confirmEnabled = !sameSlot,
+        onConfirm = { onConfirm(fromWeek, fromDay, toWeek, toDay) },
+        content = {
+            DateSlot("把哪一天的课调走？", fromDate, fromWeek) { pickingFrom = true }
+            Row(
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                modifier = Modifier.padding(vertical = 2.dp),
+            ) {
+                androidx.compose.material3.Icon(
+                    com.buguake.timetable.ui.theme.SketchArrowForward,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(end = 4.dp).size(16.dp),
+                )
                 Text(
-                    "落点当天已有的课程会被直接覆盖。",
-                    style = MaterialTheme.typography.bodySmall,
+                    "调到",
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 8.dp),
                 )
             }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = !sameSlot,
-                onClick = { onConfirm(fromWeek, fromDay, toWeek, toDay) },
-            ) { Text("确认调课", fontWeight = FontWeight.Bold) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            DateSlot("调到哪一天？", toDate, toWeek) { pickingTo = true }
+            Text(
+                "落点当天已有的课程会被直接覆盖。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp),
+            )
         },
     )
 
@@ -107,8 +111,9 @@ private fun DateSlot(label: String, date: LocalDate, week: Int, onPick: () -> Un
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier.padding(top = 6.dp),
     )
+    val slotShape = RoundedCornerShape(14.dp)
     Text(
-        "${date.format(DATE_FMT)} ${DAY_NAMES[date.dayOfWeek.value - 1]} · 第 $week 周" +
+        "${date.format(DATE_FMT)} ${WEEKDAY_SHORT_NAMES[date.dayOfWeek.value - 1]} · 第 $week 周" +
             if (week < 1) "（学期外）" else "",
         style = MaterialTheme.typography.bodyLarge,
         fontWeight = FontWeight.Bold,
@@ -116,15 +121,16 @@ private fun DateSlot(label: String, date: LocalDate, week: Int, onPick: () -> Un
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 4.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .stickerShadow(slotShape, 2f, stickerShadowColor())
+            .clip(slotShape)
             .background(MaterialTheme.colorScheme.surfaceContainerLowest)
             .border(
                 1.5.dp,
-                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
-                RoundedCornerShape(10.dp),
+                stickerBorderColor(),
+                slotShape,
             )
             .clickable { onPick() }
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
     )
 }
 

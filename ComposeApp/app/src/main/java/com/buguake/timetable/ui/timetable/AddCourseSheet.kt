@@ -3,22 +3,21 @@ package com.buguake.timetable.ui.timetable
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -29,19 +28,32 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.buguake.timetable.ui.theme.AppMotion
+import com.buguake.timetable.ui.theme.StaggerIn
+import com.buguake.timetable.ui.theme.StickerBottomSheet
+import com.buguake.timetable.ui.theme.StickerButton
+import com.buguake.timetable.ui.theme.StickerButtonVariant
+import com.buguake.timetable.ui.theme.StickerChip
+import com.buguake.timetable.ui.theme.StickerTextField
 import kotlinx.coroutines.delay
+import java.time.LocalDate
 
 /** 新增排课：课程名 / 教师 / 地点 / 星期 / 节次 / 自定义周次。
  *  @param maxWeek 已识别课表的最长周（默认选中 1..maxWeek；0 表示无课表，默认 1-17）
+ *  @param totalWeeks 当前学期总周数（周次选择范围）
+ *  @param sectionsPerDay 一日节数（节次下拉上限）
  *  @param prefillDay / prefillSection 长按网格空白处的预填落点（星期 / 起始节） */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AddCourseSheet(
     maxWeek: Int = 17,
+    totalWeeks: Int = 17,
+    sectionsPerDay: Int = 12,
     prefillDay: Int? = null,
     prefillSection: Int? = null,
     onSave: (
@@ -50,16 +62,23 @@ fun AddCourseSheet(
     ) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val maxSection = sectionsPerDay.coerceIn(1, 16)
+    val allWeeksRange = 1..totalWeeks.coerceIn(8, 30)
+    // 自定义周次：默认按识别到的最长周选中 1..maxWeek（可手动增删）
+    val defaultMax = maxWeek.coerceIn(1, allWeeksRange.last)
     var name by rememberSaveable { mutableStateOf("") }
     var teacher by rememberSaveable { mutableStateOf("") }
     var location by rememberSaveable { mutableStateOf("") }
-    var day by rememberSaveable { mutableIntStateOf(prefillDay ?: 1) }
-    var startSec by rememberSaveable { mutableIntStateOf(prefillSection ?: 1) }
-    var endSec by rememberSaveable { mutableIntStateOf(prefillSection ?: 2) }
-    // 自定义周次：默认按识别到的最长周选中 1..maxWeek（可手动增删）
-    val defaultMax = maxWeek.coerceIn(1, 17)
+    // 默认落在今天；从网格长按进入时使用预填落点
+    var day by rememberSaveable {
+        mutableIntStateOf((prefillDay ?: LocalDate.now().dayOfWeek.value).coerceIn(1, 7))
+    }
+    val initStart = (prefillSection ?: 1).coerceIn(1, maxSection)
+    val initEnd = ((prefillSection ?: 2).coerceIn(1, maxSection)).coerceAtLeast(initStart)
+    var startSec by rememberSaveable { mutableIntStateOf(initStart) }
+    var endSec by rememberSaveable { mutableIntStateOf(initEnd) }
     var selectedWeeks by rememberSaveable { mutableStateOf((1..defaultMax).toSet()) }
-    val allWeeksRange = 1..17
+    val canSave = name.trim().isNotEmpty() && selectedWeeks.isNotEmpty()
     // 批量勾选的视觉错峰：状态同帧落库（「已选 N 周」立刻正确、不阻塞继续点击），
     // 只有勾选外观按周次次序依次弹出。token 一变就重放，连点不会排队积压
     var staggerToken by remember { mutableIntStateOf(0) }
@@ -73,147 +92,212 @@ fun AddCourseSheet(
         staggerToken++
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            com.buguake.timetable.ui.theme.StaggerIn(0) {
-                Text("新增课程", style = MaterialTheme.typography.titleLarge)
-            }
-            com.buguake.timetable.ui.theme.StaggerIn(1) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("课程名 *") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+    StickerBottomSheet(onDismissRequest = onDismiss, skipPartiallyExpanded = true) {
+        Column(Modifier.fillMaxWidth()) {
+            // 标题固定
+            StaggerIn(0) {
+                Text(
+                    "新增课程",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 20.dp).padding(top = 4.dp, bottom = 6.dp),
                 )
             }
-            com.buguake.timetable.ui.theme.StaggerIn(2) {
-                OutlinedTextField(
-                    value = teacher,
-                    onValueChange = { teacher = it },
-                    label = { Text("教师") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            com.buguake.timetable.ui.theme.StaggerIn(3) {
-                OutlinedTextField(
-                    value = location,
-                    onValueChange = { location = it },
-                    label = { Text("地点（校区/楼号/教室，如：下沙 环宇楼 A404）") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-
-            // 星期选择（周一~周日）
-            com.buguake.timetable.ui.theme.StaggerIn(4) {
-                Text("星期", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf("一", "二", "三", "四", "五", "六", "日").forEachIndexed { i, label ->
-                        FilterChip(
-                            selected = day == i + 1,
-                            onClick = { day = i + 1 },
-                            label = { Text(label) },
-                        )
-                    }
-                }
-            }
-
-            // 节次范围（下拉选择 1..12）
-            com.buguake.timetable.ui.theme.StaggerIn(5) {
-                Text("节次", style = MaterialTheme.typography.labelLarge)
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text("从", style = MaterialTheme.typography.bodyMedium)
-                    SectionDropdown(selected = startSec, onSelect = { startSec = it })
-                    Text("到", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 12.dp))
-                    SectionDropdown(selected = endSec, onSelect = { endSec = it })
-                }
-            }
-
-            // 自定义周次（1-17 多选；默认选中识别到的最长周范围）
-            com.buguake.timetable.ui.theme.StaggerIn(6) {
-                Row(
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("周次", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-                    Text(
-                        "已选 ${selectedWeeks.size} 周" + if (defaultMax < 17) " · 默认至第 ${defaultMax} 周" else "",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+            // 表单主体可滚动，底部保存/取消按钮始终可见
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                StaggerIn(1) {
+                    StickerTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        placeholder = "课程名 *",
+                        modifier = Modifier.fillMaxWidth(),
                     )
-                    TextButton(onClick = { applyBulk((1..defaultMax).toSet()) }) { Text("重置") }
-                    TextButton(onClick = { applyBulk(allWeeksRange.toSet()) }) { Text("全选") }
                 }
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    items(allWeeksRange.toList()) { w ->
-                        // 每个 chip 自己的弹入（1.0→1.08→1.0）：批量操作时按周次次序依次出现；
-                        // 单个点击不叠加这段动画（点击反馈交给 chip 自身），避免连点抖动
-                        val pop = remember { Animatable(1f) }
-                        val delayMs = staggerDelays[w]
-                        LaunchedEffect(staggerToken, delayMs) {
-                            if (delayMs == null || !AppMotion.enabled) return@LaunchedEffect
-                            delay(delayMs)
-                            pop.animateTo(1.08f, AppMotion.spatialFast())
-                            pop.animateTo(1f, AppMotion.bouncy())
+                StaggerIn(2) {
+                    StickerTextField(
+                        value = teacher,
+                        onValueChange = { teacher = it },
+                        placeholder = "教师",
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                StaggerIn(3) {
+                    StickerTextField(
+                        value = location,
+                        onValueChange = { location = it },
+                        placeholder = "地点（校区/楼号/教室，如：下沙 环宇楼 A404）",
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                // 星期选择（周一~周日）
+                StaggerIn(4) {
+                    Text(
+                        "星期",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        listOf("一", "二", "三", "四", "五", "六", "日").forEachIndexed { i, label ->
+                            StickerChip(
+                                label = label,
+                                selected = day == i + 1,
+                                onClick = { day = i + 1 },
+                            )
                         }
-                        FilterChip(
-                            selected = w in selectedWeeks,
-                            onClick = {
-                                selectedWeeks = if (w in selectedWeeks) selectedWeeks - w
-                                else selectedWeeks + w
+                    }
+                }
+
+                // 节次范围（下拉选择 1..一日节数；起止自动联动，避免出现倒置区间）
+                StaggerIn(5) {
+                    Text(
+                        "节次",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("从", style = MaterialTheme.typography.bodyMedium)
+                        SectionDropdown(
+                            selected = startSec,
+                            maxSection = maxSection,
+                            onSelect = { v ->
+                                startSec = v
+                                if (endSec < v) endSec = v
                             },
-                            label = { Text("$w") },
-                            modifier = Modifier.graphicsLayer {
-                                scaleX = pop.value
-                                scaleY = pop.value
+                        )
+                        Text(
+                            "到",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(start = 12.dp),
+                        )
+                        SectionDropdown(
+                            selected = endSec,
+                            maxSection = maxSection,
+                            onSelect = { v ->
+                                endSec = v
+                                if (startSec > v) startSec = v
                             },
                         )
                     }
                 }
-            }
 
-            com.buguake.timetable.ui.theme.StaggerIn(7) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.padding(top = 6.dp),
-                ) {
-                    TextButton(onClick = onDismiss) { Text("取消") }
-                    androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-                    Button(
-                        onClick = {
-                            if (name.trim().isNotEmpty()) {
-                                val s = startSec.coerceAtMost(endSec)
-                                val e = endSec.coerceAtLeast(startSec)
-                                onSave(name, teacher, location, day, s, e, selectedWeeks.sorted())
+                // 自定义周次（1..学期总周数 多选；默认选中识别到的最长周范围）
+                StaggerIn(6) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            "周次",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            "已选 ${selectedWeeks.size} 周" +
+                                if (defaultMax < allWeeksRange.last) " · 默认至第 ${defaultMax} 周" else "",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (selectedWeeks.isEmpty()) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(onClick = { applyBulk((1..defaultMax).toSet()) }) { Text("重置") }
+                        TextButton(onClick = { applyBulk(allWeeksRange.toSet()) }) { Text("全选") }
+                    }
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        items(allWeeksRange.toList()) { w ->
+                            // 每个 chip 自己的弹入（1.0→1.08→1.0）：批量操作时按周次次序依次出现；
+                            // 单个点击不叠加这段动画（点击反馈交给 chip 自身），避免连点抖动
+                            val pop = remember { Animatable(1f) }
+                            val delayMs = staggerDelays[w]
+                            LaunchedEffect(staggerToken, delayMs) {
+                                if (delayMs == null || !AppMotion.enabled) return@LaunchedEffect
+                                delay(delayMs)
+                                pop.animateTo(1.08f, AppMotion.spatialFast())
+                                pop.animateTo(1f, AppMotion.bouncy())
                             }
-                            onDismiss()
-                        },
-                        enabled = name.trim().isNotEmpty(),
-                    ) { Text("保存") }
+                            StickerChip(
+                                label = "$w",
+                                selected = w in selectedWeeks,
+                                onClick = {
+                                    selectedWeeks = if (w in selectedWeeks) selectedWeeks - w
+                                    else selectedWeeks + w
+                                },
+                                modifier = Modifier.graphicsLayer {
+                                    scaleX = pop.value
+                                    scaleY = pop.value
+                                },
+                            )
+                        }
+                    }
+                    if (selectedWeeks.isEmpty()) {
+                        Text(
+                            "请至少选择 1 周，否则保存后课程不会出现在课表里",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
                 }
+                Spacer(Modifier.height(2.dp))
+            }
+            // 底部操作栏固定
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 10.dp, bottom = 20.dp),
+            ) {
+                StickerButton(
+                    text = "取消",
+                    onClick = onDismiss,
+                    variant = StickerButtonVariant.Secondary,
+                )
+                Spacer(Modifier.weight(1f))
+                StickerButton(
+                    text = "保存",
+                    enabled = canSave,
+                    onClick = {
+                        if (canSave) {
+                            onSave(
+                                name.trim(), teacher, location, day,
+                                startSec, endSec, selectedWeeks.sorted(),
+                            )
+                        }
+                        onDismiss()
+                    },
+                )
             }
         }
     }
 }
 
-/** 节次下拉（1..12）。 */
+/** 节次下拉（1..maxSection）。 */
 @Composable
-private fun SectionDropdown(selected: Int, onSelect: (Int) -> Unit) {
+private fun SectionDropdown(
+    selected: Int,
+    maxSection: Int,
+    onSelect: (Int) -> Unit,
+) {
     var expanded by remember { mutableStateOf(false) }
-    OutlinedButton(onClick = { expanded = true }, modifier = Modifier.padding(start = 8.dp)) {
-        Text("$selected 节")
-    }
+    StickerChip(
+        label = "$selected 节",
+        selected = false,
+        onClick = { expanded = true },
+        modifier = Modifier.padding(start = 6.dp),
+    )
     DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-        (1..12).forEach { v ->
+        (1..maxSection).forEach { v ->
             DropdownMenuItem(
                 text = { Text("第 $v 节") },
                 onClick = { onSelect(v); expanded = false },

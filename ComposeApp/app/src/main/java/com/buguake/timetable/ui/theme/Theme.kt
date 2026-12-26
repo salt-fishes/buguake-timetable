@@ -1,6 +1,7 @@
 package com.buguake.timetable.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -11,7 +12,9 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 
 private val LightColors = lightColorScheme(
     primary = LightPrimary,
@@ -31,6 +34,8 @@ private val LightColors = lightColorScheme(
     errorContainer = LightErrorContainer,
     onErrorContainer = LightOnErrorContainer,
     surface = LightSurface,
+    surfaceVariant = Paper2,
+    surfaceTint = Color.Transparent,
     onSurface = LightOnSurface,
     onSurfaceVariant = LightOnSurfaceVariant,
     surfaceContainerLowest = LightSurfaceContainerLowest,
@@ -65,6 +70,8 @@ private val DarkColors = darkColorScheme(
     errorContainer = DarkErrorContainer,
     onErrorContainer = DarkOnErrorContainer,
     surface = DarkSurface,
+    surfaceVariant = Paper2Dark,
+    surfaceTint = Color.Transparent,
     onSurface = DarkOnSurface,
     onSurfaceVariant = DarkOnSurfaceVariant,
     surfaceContainerLowest = DarkSurfaceContainerLowest,
@@ -79,6 +86,14 @@ private val DarkColors = darkColorScheme(
     inversePrimary = DarkInversePrimary,
     surfaceDim = DarkSurfaceDim,
     surfaceBright = DarkSurfaceBright,
+)
+
+private val StickerShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(24.dp),
 )
 
 /**
@@ -112,7 +127,7 @@ fun ComposeAppTheme(
     CompositionLocalProvider(LocalContentColor provides colorScheme.onSurface) {
         MaterialTheme(
             colorScheme = colorScheme,
-            shapes = Shapes(),
+            shapes = StickerShapes,
             typography = Typography(),
             content = content
         )

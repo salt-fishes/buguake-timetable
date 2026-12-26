@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 小组件配色（亮色，暗色见 values-night） -->
-    <color name="widget_bg">#FCF8FD</color>
-    <color name="widget_text_primary">#1C1B1F</color>
-    <color name="widget_text_secondary">#5B5962</color>
-    <color name="widget_accent">#585992</color>
-    <color name="widget_divider">#1F000000</color>
-    <color name="splash_bg">#FBF7FD</color>
+    <!-- 贴纸设计系统 token（暗色值见 values-night/colors.xml） -->
+    <color name="widget_bg">#FFFFFF</color>
+    <color name="widget_text_primary">#2D2A45</color>
+    <color name="widget_text_secondary">#6B6685</color>
+    <color name="widget_accent">#333464</color>
+    <color name="widget_divider">#2D2A45</color>
+    <color name="splash_bg">#FFF8EC</color>
 </resources>

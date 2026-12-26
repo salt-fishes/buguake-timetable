@@ -1,0 +1,11 @@
+[Unit]
+Description=Run bu gua ke import-source mirror sync every 6 hours
+
+[Timer]
+OnCalendar=*-*-* 00/6:17:00
+RandomizedDelaySec=600
+Persistent=true
+Unit=buguake-repo-sync.service
+
+[Install]
+WantedBy=timers.target

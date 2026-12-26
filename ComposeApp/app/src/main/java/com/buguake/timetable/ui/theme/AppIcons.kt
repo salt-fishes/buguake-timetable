@@ -12,7 +12,7 @@ import androidx.compose.ui.unit.dp
  * 纸绘风格图标（线稿）：1.8dp 圆头描边，不填充——像用笔在纸上勾出来的图形。
  * 与贴纸设计系统的墨线描边语言一致；Icon 组件的 tint 会整体着色。
  */
-internal fun sketchIcon(name: String, d: String): ImageVector =
+internal fun sketchIcon(name: String, d: String, filled: Boolean = false): ImageVector =
     ImageVector.Builder(
         name = name,
         defaultWidth = 24.dp,
@@ -22,6 +22,7 @@ internal fun sketchIcon(name: String, d: String): ImageVector =
     ).apply {
         addPath(
             pathData = PathParser().parsePathString(d).toNodes(),
+            fill = if (filled) SolidColor(Color.Black) else null,
             stroke = SolidColor(Color.Black),
             strokeLineWidth = 1.8f,
             strokeLineCap = StrokeCap.Round,

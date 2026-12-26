@@ -9,6 +9,7 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,7 +42,7 @@ import com.buguake.timetable.BuildConfig
 import com.buguake.timetable.data.ScheduleRepository
 import com.buguake.timetable.data.SettingsRepository
 import com.buguake.timetable.ui.timetable.TimetableInfo
-import com.buguake.timetable.reminder.AppRefresh
+import com.buguake.timetable.data.AppRefresh
 import com.buguake.timetable.webimport.AdapterData
 import com.buguake.timetable.webimport.SchoolData
 import com.buguake.timetable.webimport.bridge.JS_BRIDGE_INIT
@@ -91,7 +92,6 @@ fun ImportWebViewScreen(
     defaultTotalWeeks: Int,
     /** 已建好的目标课表 id（「新建课表 → 从教务网站导入」路径）：有值时不再弹课表选择。 */
     presetImportTableId: Long? = null,
-    glass: Boolean = false,
     onFinished: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -180,8 +180,8 @@ fun ImportWebViewScreen(
     // 目标课表变化同步给 Handler（保存动作以此为作用域）
     LaunchedEffect(importTableId) { handler.importTableId = importTableId }
 
-    // 系统返回：先退出地址栏编辑 → WebView 可后退则退页面 → 退出导入
-    BackHandler(enabled = true) {
+    // 系统返回 / 顶栏返回统一行为：先退出地址栏编辑 → WebView 可后退则退页面 → 退出导入
+    fun handleBack() {
         if (isEditingUrl) {
             isEditingUrl = false
             keyboard?.hide()
@@ -190,6 +190,8 @@ fun ImportWebViewScreen(
             if (wv != null && wv.canGoBack()) wv.goBack() else onBack()
         }
     }
+    BackHandler(enabled = true) { handleBack() }
+    var showClearLoginConfirm by remember { mutableStateOf(false) }
 
     fun goToUrl(raw: String) {
         val t = raw.trim()
@@ -229,71 +231,56 @@ fun ImportWebViewScreen(
         SystemPrompt.toast(context, "已注入适配器脚本，正在执行…")
     }
 
-    Scaffold(
-        containerColor = if (glass) androidx.compose.ui.graphics.Color.Transparent
-        else MaterialTheme.colorScheme.surface,
-        topBar = {
-            TopAppBar(
-                title = {
-                    if (isEditingUrl) {
-                        OutlinedTextField(
-                            value = urlInput,
-                            onValueChange = { urlInput = it },
-                            placeholder = {
-                                Text(
-                                    "输入教务系统网址，如 https://xxx.edu.cn",
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyMedium,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                            keyboardActions = KeyboardActions(onGo = { goToUrl(urlInput) }),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp),
-                        )
-                    } else {
-                        Text(
-                            pageTitle.ifBlank { adapter.name.ifBlank { school.name } },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = {
-                        if (isEditingUrl) {
-                            isEditingUrl = false
-                            keyboard?.hide()
-                        } else {
-                            onBack()
-                        }
-                    }) {
-                        Icon(
-                            SketchArrowBack,
-                            contentDescription = if (isEditingUrl) "取消输入网址" else "返回",
-                        )
-                    }
-                },
+    Column(
+        // 边到边下窗口不再为软键盘缩放（API 30+），键盘高度改由 imePadding 让位
+        modifier = Modifier
+            .imePadding()
+            .fillMaxSize()
+            .background(pageSurfaceColor()),
+    ) {
+        if (isEditingUrl) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(start = 4.dp, end = 8.dp, top = 6.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = {
+                    isEditingUrl = false
+                    keyboard?.hide()
+                }) {
+                    Icon(SketchArrowBack, contentDescription = "取消输入网址")
+                }
+                StickerTextField(
+                    value = urlInput,
+                    onValueChange = { urlInput = it },
+                    placeholder = "输入教务系统网址，如 https://xxx.edu.cn",
+                    textStyle = MaterialTheme.typography.bodyMedium,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = { goToUrl(urlInput) }),
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(
+                    onClick = { goToUrl(urlInput) },
+                    enabled = urlInput.trim().isNotBlank() && urlInput.trim() != "https://",
+                ) {
+                    Icon(SketchArrowForward, contentDescription = "打开网址")
+                }
+            }
+        } else {
+            PageTopBar(
+                title = pageTitle.ifBlank { adapter.name.ifBlank { school.name } },
+                onBack = { handleBack() },
+                statusBarPadding = true,
                 actions = {
-                    if (isEditingUrl) {
-                        IconButton(
-                            onClick = { goToUrl(urlInput) },
-                            enabled = urlInput.trim().isNotBlank() && urlInput.trim() != "https://",
-                        ) {
-                            Icon(SketchArrowForward, contentDescription = "打开网址")
-                        }
-                    } else {
-                        // 有默认入口的适配器也要能改网址：教务域名随时可能变更
-                        IconButton(onClick = {
-                            urlInput = currentUrl.takeIf { it.isNotBlank() && it != "about:blank" } ?: urlInput
-                            isEditingUrl = true
-                            keyboard?.show()
-                        }) {
-                            Icon(SketchEdit, contentDescription = "输入网址")
-                        }
+                    // 有默认入口的适配器也要能改网址：教务域名随时可能变更
+                    IconButton(onClick = {
+                        urlInput = currentUrl.takeIf { it.isNotBlank() && it != "about:blank" } ?: urlInput
+                        isEditingUrl = true
+                        keyboard?.show()
+                    }) {
+                        Icon(SketchEdit, contentDescription = "输入网址")
                     }
                     // 桌面/手机模式切换：切 UA + 重载（Cookie 会话保留）
                     TextButton(onClick = {
@@ -306,8 +293,8 @@ fun ImportWebViewScreen(
                         androidx.compose.animation.AnimatedContent(
                             targetState = desktopMode,
                             transitionSpec = {
-                                androidx.compose.animation.fadeIn(com.buguake.timetable.ui.theme.AppMotion.effectsFast())
-                                    .togetherWith(androidx.compose.animation.fadeOut(com.buguake.timetable.ui.theme.AppMotion.effectsFast()))
+                                androidx.compose.animation.fadeIn(AppMotion.effectsFast())
+                                    .togetherWith(androidx.compose.animation.fadeOut(AppMotion.effectsFast()))
                             },
                             label = "uaToggle",
                         ) { desktop ->
@@ -318,45 +305,8 @@ fun ImportWebViewScreen(
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = if (glass) androidx.compose.ui.graphics.Color.Transparent
-                    else MaterialTheme.colorScheme.surface,
-                ),
             )
-        },
-        bottomBar = {
-            Surface(shadowElevation = 8.dp) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            CookieManager.getInstance().removeAllCookies(null)
-                            CookieManager.getInstance().flush()
-                            webViewRef?.reload()
-                            SystemPrompt.toast(context, "已清除登录会话")
-                        },
-                        modifier = Modifier.weight(1f),
-                    ) { Text("清除登录") }
-                    Button(
-                        onClick = {
-                            if (importTableId == null) showTablePicker = true else injectAdapter()
-                        },
-                        modifier = Modifier.weight(2f),
-                    ) {
-                        Text(importTableId?.let { id ->
-                            "执行导入 → ${timetables.firstOrNull { it.timetable.id == id }?.timetable?.name ?: "已选课表"}"
-                        } ?: "选择课表并导入")
-                    }
-                }
-            }
-        },
-    ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
+        }
             androidx.compose.animation.AnimatedVisibility(
                 visible = progress < 100,
                 enter = androidx.compose.animation.expandVertically(com.buguake.timetable.ui.theme.AppMotion.spatial()) +
@@ -409,9 +359,49 @@ fun ImportWebViewScreen(
                 onProgress = { progress = it },
                 onWebView = { webViewRef = it },
                 onDefaultUserAgent = { defaultUserAgent = it },
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            )
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            StickerButton(
+                text = "清除登录",
+                variant = StickerButtonVariant.Secondary,
+                onClick = { showClearLoginConfirm = true },
+                modifier = Modifier.weight(1f),
+            )
+            StickerButton(
+                text = importTableId?.let { id ->
+                    "执行导入 → ${timetables.firstOrNull { it.timetable.id == id }?.timetable?.name ?: "已选课表"}"
+                } ?: "选择课表并导入",
+                onClick = {
+                    if (importTableId == null) showTablePicker = true else injectAdapter()
+                },
+                modifier = Modifier.weight(2f),
             )
         }
+    }
+
+    // ---- 清除登录确认 ----
+    if (showClearLoginConfirm) {
+        StickerDialog(
+            onDismissRequest = { showClearLoginConfirm = false },
+            title = "清除教务登录",
+            text = "将清除内嵌浏览器里的教务登录会话（Cookie）并刷新当前页面，之后需要重新登录教务系统。",
+            confirmText = "清除登录",
+            danger = true,
+            onConfirm = {
+                showClearLoginConfirm = false
+                CookieManager.getInstance().removeAllCookies(null)
+                CookieManager.getInstance().flush()
+                webViewRef?.reload()
+                SystemPrompt.toast(context, "已清除登录会话")
+            },
+        )
     }
 
     // ---- 目标课表选择弹窗 ----
@@ -484,8 +474,7 @@ fun ImportWebViewScreen(
 }
 
 /**
- * 目标课表选择弹窗：现有课表 / 新建空白课表 两个模式用 FilterChip 切换
- * （与本项目已跑通的 [com.buguake.timetable.ui.timetable.ImportChooseDialog] 同一套交互）。
+ * 目标课表选择弹窗：现有课表 / 新建空白课表 两个模式用 FilterChip 切换。
  *
  * 早期实现把「新建空白课表」做成可滚动列表末尾的一行可点文本，既没有选中态也没有任何
  * 反馈，点击后与未点击在界面上完全一样——已有课表时表现为"点了没反应"。
@@ -526,165 +515,154 @@ private fun TablePickerDialog(
         }
     }
 
-    AlertDialog(
+    StickerDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text("选择目标课表") },
-        text = {
-            Column {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = mode == PickerMode.CREATE,
-                        onClick = { mode = PickerMode.CREATE; error = null },
-                        label = { Text("新建空白课表") },
-                    )
-                    FilterChip(
-                        selected = mode == PickerMode.EXISTING,
-                        onClick = { mode = PickerMode.EXISTING; error = null },
-                        label = { Text("已有课表") },
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
+        title = "选择目标课表",
+        confirmText = when {
+            busy -> "创建中…"
+            mode == PickerMode.CREATE -> "创建并导入"
+            else -> "确定"
+        },
+        dismissText = "取消",
+        confirmEnabled = !busy,
+        dismissEnabled = !busy,
+        onConfirm = {
+            android.util.Log.i(
+                "TimetableCreate",
+                "确认点击 mode=$mode name='${newName.trim()}' busy=$busy timetables=${timetables.size}",
+            )
+            when (mode) {
+                PickerMode.EXISTING -> existingId?.let(onPick) ?: run { error = "请选择一个课表" }
 
-                when (mode) {
-                    PickerMode.CREATE -> {
-                        OutlinedTextField(
-                            value = newName,
-                            onValueChange = { newName = it; error = null },
-                            label = { Text("新课表名称") },
-                            placeholder = { Text("如：2026 春 个人课表") },
-                            isError = error != null,
-                            supportingText = {
-                                Text(
-                                    error ?: "填好名称后点右下角「创建并导入」",
-                                    color = if (error != null) MaterialTheme.colorScheme.error
-                                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            },
-                            singleLine = true,
-                            enabled = !busy,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(onDone = { keyboard?.hide() }),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .focusRequester(nameFocus),
-                        )
-                    }
-
-                    PickerMode.EXISTING -> {
-                        if (timetables.isEmpty()) {
-                            Text(
-                                "还没有已建课表，请切到「新建空白课表」",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        } else {
-                            Column(Modifier.verticalScroll(rememberScrollState()).heightIn(max = 300.dp)) {
-                                timetables.forEach { info ->
-                                    val selected = existingId == info.timetable.id
-                                    Row(
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .clickable(enabled = !busy) { existingId = info.timetable.id }
-                                            .padding(vertical = 8.dp, horizontal = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        RadioButton(
-                                            selected = selected,
-                                            onClick = { existingId = info.timetable.id },
-                                            enabled = !busy,
-                                        )
-                                        Column(Modifier.weight(1f)) {
-                                            Text(
-                                                info.timetable.name,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                            )
-                                            Text(
-                                                "${info.courseCount} 门课程",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                    }
+                PickerMode.CREATE -> {
+                    val name = newName.trim()
+                    if (name.isEmpty()) {
+                        // 不能只写一句提示就返回：焦点要落回输入框、键盘要弹出来，
+                        // 否则用户看到的就是"点了一下，什么都没发生"
+                        error = "请先输入新课表名称"
+                        nameFocus.requestFocus()
+                        keyboard?.show()
+                    } else {
+                        busy = true
+                        error = null
+                        scope.launch {
+                            val result = runCatching {
+                                // 与其他写库路径一致：Room 操作用 IO 派发
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    scheduleRepo.createTimetable(name, defaultStartMillis, defaultTotalWeeks)
                                 }
                             }
-                            Text(
-                                "导入会写入所选课表；原有课程不会被清空",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        error?.let {
-                            Text(
-                                it,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
-                            )
+                            busy = false
+                            result.onSuccess { id ->
+                                android.util.Log.i("TimetableCreate", "新建课表成功 id=$id name=$name")
+                                // 新建的课表设为活动课表，否则用户看不到任何变化（表现为"没反应"）
+                                runCatching { settingsRepo.setActiveTimetable(id) }
+                                    .onFailure { android.util.Log.w("TimetableCreate", "设为活动课表失败", it) }
+                                AppRefresh.onDataChanged(context)
+                                onCreated(id, name)
+                                onPick(id)
+                            }.onFailure { e ->
+                                android.util.Log.w("TimetableCreate", "新建课表失败", e)
+                                error = "创建失败：${e.message ?: "未知错误"}"
+                            }
                         }
                     }
                 }
             }
         },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    android.util.Log.i(
-                        "TimetableCreate",
-                        "确认点击 mode=$mode name='${newName.trim()}' busy=$busy timetables=${timetables.size}",
-                    )
-                    when (mode) {
-                        PickerMode.EXISTING -> existingId?.let(onPick) ?: run { error = "请选择一个课表" }
-
-                        PickerMode.CREATE -> {
-                            val name = newName.trim()
-                            if (name.isEmpty()) {
-                                // 不能只写一句提示就返回：焦点要落回输入框、键盘要弹出来，
-                                // 否则用户看到的就是"点了一下，什么都没发生"
-                                error = "请先输入新课表名称"
-                                nameFocus.requestFocus()
-                                keyboard?.show()
-                                return@TextButton
-                            }
-                            busy = true
-                            error = null
-                            scope.launch {
-                                val result = runCatching {
-                                    // 与其他写库路径一致：Room 操作用 IO 派发
-                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                        scheduleRepo.createTimetable(name, defaultStartMillis, defaultTotalWeeks)
-                                    }
-                                }
-                                busy = false
-                                result.onSuccess { id ->
-                                    android.util.Log.i("TimetableCreate", "新建课表成功 id=$id name=$name")
-                                    // 新建的课表设为活动课表，否则用户看不到任何变化（表现为"没反应"）
-                                    runCatching { settingsRepo.setActiveTimetable(id) }
-                                        .onFailure { android.util.Log.w("TimetableCreate", "设为活动课表失败", it) }
-                                    AppRefresh.onDataChanged(context)
-                                    onCreated(id, name)
-                                    onPick(id)
-                                }.onFailure { e ->
-                                    android.util.Log.w("TimetableCreate", "新建课表失败", e)
-                                    error = "创建失败：${e.message ?: "未知错误"}"
-                                }
-                            }
-                        }
-                    }
-                },
-                enabled = !busy,
-            ) {
-                Text(
-                    when {
-                        busy -> "创建中…"
-                        mode == PickerMode.CREATE -> "创建并导入"
-                        else -> "确定"
-                    }
+        content = {
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                StickerChip(
+                    label = "新建空白课表",
+                    selected = mode == PickerMode.CREATE,
+                    onClick = { mode = PickerMode.CREATE; error = null },
+                )
+                StickerChip(
+                    label = "已有课表",
+                    selected = mode == PickerMode.EXISTING,
+                    onClick = { mode = PickerMode.EXISTING; error = null },
                 )
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !busy) { Text("取消") }
+            Spacer(Modifier.height(8.dp))
+
+            when (mode) {
+                PickerMode.CREATE -> {
+                    StickerTextField(
+                        value = newName,
+                        onValueChange = { newName = it; error = null },
+                        placeholder = "新课表名称（如：2026 春 个人课表）",
+                        isError = error != null,
+                        enabled = !busy,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { keyboard?.hide() }),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(nameFocus),
+                    )
+                    Text(
+                        error ?: "填好名称后点下方「创建并导入」",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (error != null) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+
+                PickerMode.EXISTING -> {
+                    if (timetables.isEmpty()) {
+                        Text(
+                            "还没有已建课表，请切到「新建空白课表」",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Column(Modifier.verticalScroll(rememberScrollState()).heightIn(max = 260.dp)) {
+                            timetables.forEach { info ->
+                                val selected = existingId == info.timetable.id
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable(enabled = !busy) { existingId = info.timetable.id }
+                                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    RadioButton(
+                                        selected = selected,
+                                        onClick = { existingId = info.timetable.id },
+                                        enabled = !busy,
+                                    )
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            info.timetable.name,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        )
+                                        Text(
+                                            "${info.courseCount} 门课程",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Text(
+                            "导入会覆盖所选课表的原有课程（整表替换），不可恢复",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                    error?.let {
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            }
         },
     )
 }

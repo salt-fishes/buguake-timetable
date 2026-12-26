@@ -42,31 +42,33 @@ object TimetableShare {
 
         val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
-        canvas.drawColor(Color.WHITE)
+        // 贴纸风纸面底：与 App 内一致的米黄纸色
+        canvas.drawColor(Color.rgb(0xFF, 0xF8, 0xEC))
 
+        val ink = Color.rgb(0x2D, 0x2A, 0x45)
+        val inkDim = Color.rgb(0x6B, 0x66, 0x85)
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(0x33, 0x33, 0x66)
+            color = ink
             textSize = 54f
             typeface = Typeface.create(Typeface.DEFAULT_BOLD, Typeface.BOLD)
         }
         val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(0x77, 0x76, 0x80)
+            color = inkDim
             textSize = 30f
         }
         val dayHeadPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(0x47, 0x46, 0x4F)
+            color = ink
             textSize = 34f
             typeface = Typeface.create(Typeface.DEFAULT_BOLD, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
         val axisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(0x47, 0x46, 0x4F)
+            color = inkDim
             textSize = 26f
             textAlign = Paint.Align.CENTER
         }
-        val linePaint = Paint().apply {
-            color = Color.argb(36, 0, 0, 0)
-            strokeWidth = 1.5f
+        val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(0xFF, 0xD6, 0x66)
         }
 
         // ---- 标题区：课表名 · 第 N 周 + 日期范围 ----
@@ -75,13 +77,14 @@ object TimetableShare {
         else "$timetableName · 第 $week 周"
         canvas.drawText(title, pad, y, titlePaint)
         y += 40f
-        canvas.drawText(
-            monday?.let {
-                val end = monday.plusDays((visibleDays.last() - 1).toLong())
-                "${it.monthValue}月${it.dayOfMonth}日 - ${end.monthValue}月${end.dayOfMonth}日"
-            } ?: "未设置开学日期",
-            pad, y, subPaint,
-        )
+        val sub = monday?.let {
+            val end = monday.plusDays((visibleDays.last() - 1).toLong())
+            "${it.monthValue}月${it.dayOfMonth}日 - ${end.monthValue}月${end.dayOfMonth}日"
+        } ?: "未设置开学日期"
+        // 荧光笔高亮副标题：贴纸手帐标记感
+        val subW = subPaint.measureText(sub)
+        canvas.drawRoundRect(RectF(pad - 4f, y - 28f, pad + subW + 10f, y + 10f), 8f, 8f, highlightPaint)
+        canvas.drawText(sub, pad, y, subPaint)
 
         // ---- 星期表头 ----
         val gridTop = pad + headH
@@ -98,17 +101,10 @@ object TimetableShare {
             }
         }
 
-        // ---- 节次轴 + 网格线 ----
-        val gridBottom = gridTop + dayHeadH + rowH * maxSection
+        // ---- 节次轴（去网格线：课程块贴纸直接落在纸面上） ----
         for (s in 1..maxSection) {
             val ly = gridTop + dayHeadH + rowH * (s - 1)
-            canvas.drawLine(pad, ly, width - pad, ly, linePaint)
             canvas.drawText(s.toString(), pad + axisW / 2, ly + rowH / 2 + 9f, axisPaint)
-        }
-        canvas.drawLine(pad, gridBottom, width - pad, gridBottom, linePaint)
-        for (i in 0..visibleDays.size) {
-            val lx = pad + axisW + dayW * i
-            canvas.drawLine(lx, gridTop, lx, gridBottom, linePaint)
         }
 
         // ---- 课程块（与屏幕一致的可见性规则 + 冲突分槽） ----
@@ -118,7 +114,14 @@ object TimetableShare {
         }
         val infoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 22f }
         val blockPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 3f
+            color = ink
+        }
+        val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink }
         val rect = RectF()
+        val corner = 16f
 
         visibleDays.forEachIndexed { dayIdx, d ->
             val inWeek = entries.filter {
@@ -139,29 +142,42 @@ object TimetableShare {
                     val top = gridTop + dayHeadH + rowH * (s0 - 1) + 3f
                     rect.set(left, top, left + slotW - 6f, top + rowH * (s1 - s0 + 1) - 6f)
                     val (container, onContainer) = courseBlockColors(e.colorIndex, darkTheme = false)
+                    val alpha = if (e.isInWeek(week)) 255 else 96
+                    // 贴纸块：硬投影（墨色偏移）→ 粉彩底 → 墨线描边
+                    val sh = 5f
+                    shadowPaint.alpha = alpha
+                    canvas.drawRoundRect(
+                        RectF(rect.left + sh, rect.top + sh, rect.right + sh, rect.bottom + sh),
+                        corner, corner, shadowPaint,
+                    )
                     blockPaint.color = container.toArgb()
-                    blockPaint.alpha = if (e.isInWeek(week)) 255 else 96
-                    canvas.drawRoundRect(rect, 14f, 14f, blockPaint)
+                    blockPaint.alpha = alpha
+                    canvas.drawRoundRect(rect, corner, corner, blockPaint)
+                    borderPaint.alpha = alpha
+                    canvas.drawRoundRect(rect, corner, corner, borderPaint)
 
-                    val tx = rect.left + 8f
+                    val tx = rect.left + 10f
                     var ty = rect.top + 32f
                     namePaint.color = onContainer.toArgb()
-                    val lines = wrap(e.courseName + typeSymbol(e.type), rect.width() - 16f, namePaint, 6)
+                    namePaint.alpha = alpha
+                    val lines = wrap(e.courseName, rect.width() - 20f, namePaint, 6)
                     for (line in lines) {
                         if (ty > rect.bottom) break
                         canvas.drawText(line, tx, ty, namePaint)
                         ty += 32f
                     }
-                    // 高度足够时追加 教师@地点
-                    if (rect.height() >= rowH * 1.5f && (e.teacher.isNotBlank() || shortLoc(e).isNotBlank())) {
+                    // 高度足够时追加 类型标记 + 教师@地点
+                    val symbol = typeSymbol(e.type)
+                    val loc = shortLoc(e)
+                    if (rect.height() >= rowH * 1.5f && (e.teacher.isNotBlank() || loc.isNotBlank() || symbol.isNotBlank())) {
                         infoPaint.color = onContainer.toArgb()
-                        infoPaint.alpha = 200
+                        infoPaint.alpha = (200 * alpha / 255)
                         val info = buildString {
+                            if (symbol.isNotBlank()) append(symbol).append(' ')
                             if (e.teacher.isNotBlank()) append(e.teacher)
-                            val loc = shortLoc(e)
-                            if (loc.isNotBlank()) append("@").append(loc)
+                            if (loc.isNotBlank()) append(if (e.teacher.isNotBlank()) "@" else "").append(loc)
                         }
-                        for (line in wrap(info, rect.width() - 16f, infoPaint, 6)) {
+                        for (line in wrap(info, rect.width() - 20f, infoPaint, 6)) {
                             if (ty > rect.bottom) break
                             canvas.drawText(line, tx, ty, infoPaint)
                             ty += 26f

@@ -6,8 +6,11 @@ import android.annotation.SuppressLint
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -75,24 +78,12 @@ fun HtmlDocScreen(
         }
     }
 
-    Scaffold(
-        containerColor = surface,
-        topBar = {
-            TopAppBar(
-                title = { Text(title) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(SketchArrowBack, contentDescription = "返回")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = surface),
-            )
-        },
-    ) { padding ->
+    Column(Modifier.fillMaxSize().background(surface)) {
+        PageTopBar(title = title, onBack = onBack, statusBarPadding = true)
         AndroidView(
             modifier = Modifier
-                .padding(padding)
-                .fillMaxSize(),
+                .weight(1f)
+                .fillMaxWidth(),
             factory = { ctx ->
                 @SuppressLint("SetJavaScriptEnabled")
                 WebView(ctx).apply {

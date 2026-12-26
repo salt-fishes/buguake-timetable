@@ -5,7 +5,7 @@ import com.buguake.timetable.data.ScheduleRepository
 import com.buguake.timetable.data.ScheduleSettings
 import com.buguake.timetable.data.SettingsRepository
 import com.buguake.timetable.data.TimetableEntity
-import com.buguake.timetable.reminder.AppRefresh
+import com.buguake.timetable.data.AppRefresh
 import com.buguake.timetable.webimport.WebImportConverter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

@@ -56,24 +56,32 @@ import com.buguake.timetable.data.ScheduleSettings
 import com.buguake.timetable.ui.theme.Haptics
 import com.buguake.timetable.data.SectionTime
 
-/** 作息时间页：一日节数调整 + 各节起止时间编辑（独立全屏页面；玻璃模式透出背景）。 */
+/** 作息时间页：一日节数调整 + 各节起止时间编辑（独立全屏页面；自定义背景可透出）。 */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun SectionTimePage(
     settings: ScheduleSettings,
-    glass: Boolean = false,
     presets: List<com.buguake.timetable.data.SectionPreset> = emptyList(),
     onSavePreset: (String) -> Unit = {},
     onDeletePreset: (String) -> Unit = {},
     onSetSectionTimes: (List<SectionTime>) -> Unit,
     onSetSectionsPerDay: (Int) -> Unit,
+    onShowSnackbar: (String) -> Unit = {},
     onBack: () -> Unit,
 ) {
     var editingSection by rememberSaveable { mutableStateOf<Int?>(null) }
     var pickingEnd by rememberSaveable { mutableStateOf(false) }
     var pendingStart by remember { mutableStateOf<java.time.LocalTime?>(null) }
+    var timeDialogError by remember { mutableStateOf<String?>(null) }
     var showSavePreset by rememberSaveable { mutableStateOf(false) }
     var pendingDeletePreset by remember { mutableStateOf<String?>(null) }
+    val activePresetName = remember(presets, settings.sectionTimes) {
+        presets.firstOrNull { p ->
+            runCatching {
+                com.buguake.timetable.data.SettingsRepository.decodeSections(p.csv)
+            }.getOrNull() == settings.sectionTimes
+        }?.name
+    }
     val context = androidx.compose.ui.platform.LocalContext.current
     // 统一设置课程时间：起始 + 每节时长 + 节间休息
     var uniformStart by remember {
@@ -87,23 +95,16 @@ fun SectionTimePage(
 
     Surface(
         Modifier.fillMaxSize(),
-        color = if (glass) androidx.compose.ui.graphics.Color.Transparent
-        else MaterialTheme.colorScheme.surface,
+        color = pageSurfaceColor(),
     ) {
         Column {
-            // ---- 顶栏：返回 + 标题（避让状态栏） ----
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(top = 8.dp),
-            ) {
-                IconButton(onClick = onBack) {
-                    Icon(SketchArrowBack, contentDescription = "返回")
-                }
-                Text("作息时间设置", style = MaterialTheme.typography.titleMedium)
-            }
+            // ---- 顶栏：返回 + 标题（OverlayPage 根部自行避让状态栏） ----
+            PageTopBar(
+                title = "作息时间设置",
+                onBack = onBack,
+                statusBarPadding = true,
+                modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
+            )
 
             Column(
                 Modifier
@@ -122,53 +123,58 @@ fun SectionTimePage(
                 )
 
                 // ---- 作息表预设：保存当前作息，一键切换（置于页首便于快速切换） ----
-                GlassCard(glass) {
+                StickerCard(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                         ) {
-                            Column(Modifier.weight(1f)) {
-                                Text("作息表预设", style = MaterialTheme.typography.bodyLarge)
-                                Text(
-                                    "把当前作息存成预设，点一下即可整表切换（节数一并对齐）；右侧 × 删除预设",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                            Text("作息表预设", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                             TextButton(onClick = { showSavePreset = true }) { Text("保存当前") }
                         }
+                        Text(
+                            if (presets.isEmpty()) "把当前作息存成预设，点一下即可整表切换（节数一并对齐）"
+                            else "点一下整表切换（节数一并对齐）；右侧 × 删除预设",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
                         if (presets.isNotEmpty()) {
+                            Spacer(Modifier.size(6.dp))
                             androidx.compose.foundation.lazy.LazyRow(
-                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
                                 items(presets.size) { i ->
                                     val p = presets[i]
-                                    androidx.compose.material3.AssistChip(
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier.animateItem(),
-                                        onClick = {
-                                            Haptics.tick(context)
-                                            val times = com.buguake.timetable.data.SettingsRepository
-                                                .decodeSections(p.csv)
-                                            if (times.isNotEmpty()) {
-                                                // 套用预设的同时把一日节数对齐到预设表
-                                                onSetSectionsPerDay(times.size)
-                                                onSetSectionTimes(times)
-                                            }
-                                        },
-                                        label = { Text(p.name) },
-                                        trailingIcon = {
+                                    ) {
+                                        StickerChip(
+                                            label = p.name,
+                                            selected = p.name == activePresetName,
+                                            onClick = {
+                                                Haptics.tick(context)
+                                                val times = com.buguake.timetable.data.SettingsRepository
+                                                    .decodeSections(p.csv)
+                                                if (times.isNotEmpty()) {
+                                                    // 套用预设的同时把一日节数对齐到预设表
+                                                    onSetSectionsPerDay(times.size)
+                                                    onSetSectionTimes(times)
+                                                    onShowSnackbar("已应用预设「${p.name}」")
+                                                }
+                                            },
+                                        )
+                                        IconButton(onClick = { pendingDeletePreset = p.name }) {
                                             Icon(
                                                 SketchClose,
                                                 contentDescription = "删除预设 ${p.name}",
-                                                modifier = Modifier
-                                                    .size(16.dp)
-                                                    .clickable { pendingDeletePreset = p.name },
+                                                modifier = Modifier.size(18.dp),
                                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
-                                        },
-                                    )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -176,7 +182,7 @@ fun SectionTimePage(
                 }
 
                 // ---- 一日节数步进器（4..16） ----
-                GlassCard(glass) {
+                StickerCard(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -192,12 +198,12 @@ fun SectionTimePage(
                         IconButton(
                             onClick = { onSetSectionsPerDay(settings.sectionsPerDay - 1) },
                             enabled = settings.sectionsPerDay > 4,
-                        ) { Text("−", style = MaterialTheme.typography.titleMedium) }
+                        ) { Icon(SketchMinus, contentDescription = "减少一节") }
                         com.buguake.timetable.ui.theme.RollingNumber(
                             value = settings.sectionsPerDay,
                             modifier = Modifier.padding(horizontal = 8.dp),
                         )
-                                                IconButton(
+                        IconButton(
                             onClick = { onSetSectionsPerDay(settings.sectionsPerDay + 1) },
                             enabled = settings.sectionsPerDay < 16,
                         ) { Icon(SketchAdd, contentDescription = "增加一节") }
@@ -205,7 +211,7 @@ fun SectionTimePage(
                 }
 
                 // ---- 统一设置课程时间：起始 + 每节时长 + 节间休息 → 一键生成整表 ----
-                GlassCard(glass) {
+                StickerCard(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
                         Text("统一设置课程时间", style = MaterialTheme.typography.bodyLarge)
                         Text(
@@ -230,32 +236,39 @@ fun SectionTimePage(
                         StepperRow("每节时长（分钟）", uniformDur, 20, 90, 5) { uniformDur = it }
                         StepperRow("节间休息（分钟）", uniformGap, 0, 30, 5) { uniformGap = it }
                         Spacer(Modifier.size(2.dp))
-                        Button(
+                        StickerButton(
+                            text = "应用到全部节次",
                             onClick = {
                                 val times = (1..settings.sectionsPerDay).map { s ->
                                     val st = uniformStart.plusMinutes(((s - 1) * (uniformDur + uniformGap)).toLong())
                                     SectionTime(s, st, st.plusMinutes(uniformDur.toLong()))
                                 }
                                 onSetSectionTimes(times)
+                                onShowSnackbar("已按统一规则生成 ${times.size} 节作息")
                             },
                             modifier = Modifier.fillMaxWidth(),
-                        ) { Text("应用到全部节次") }
+                        )
                     }
                 }
 
-                // ---- 各节起止时间 ----
-                GlassCard(glass) {
-                    LazyColumn(Modifier.fillMaxWidth().height((settings.sectionTimes.size * 44).dp)) {
-                        itemsIndexed(settings.sectionTimes) { i, st ->
+                // ---- 各节起止时间（普通 Column：避免嵌套 LazyColumn 在大字体下裁掉末行） ----
+                StickerCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth()) {
+                        settings.sectionTimes.forEachIndexed { i, st ->
                             if (i > 0) HorizontalDivider(
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                                color = MaterialTheme.colorScheme.outlineVariant
                             )
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { editingSection = st.section; pickingEnd = false }
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    .clickable {
+                                        editingSection = st.section
+                                        pickingEnd = false
+                                        pendingStart = null
+                                        timeDialogError = null
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
                             ) {
                                 Text("第 ${st.section} 节", Modifier.weight(1f))
                                 androidx.compose.animation.AnimatedContent(
@@ -320,46 +333,38 @@ fun SectionTimePage(
     // ---- 保存预设弹窗：输入名称 ----
     if (showSavePreset) {
         var presetName by rememberSaveable { mutableStateOf("") }
-        androidx.compose.material3.AlertDialog(
+        StickerDialog(
             onDismissRequest = { showSavePreset = false },
-            title = { Text("保存作息预设") },
-            text = {
-                androidx.compose.material3.OutlinedTextField(
+            title = "保存作息预设",
+            confirmText = "保存",
+            dismissText = "取消",
+            confirmEnabled = presetName.isNotBlank(),
+            onConfirm = {
+                onSavePreset(presetName.trim())
+                showSavePreset = false
+            },
+            content = {
+                StickerTextField(
                     value = presetName,
                     onValueChange = { presetName = it },
-                    label = { Text("预设名称") },
-                    singleLine = true,
+                    placeholder = "预设名称",
+                    modifier = Modifier.fillMaxWidth(),
                 )
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = presetName.isNotBlank(),
-                    onClick = {
-                        onSavePreset(presetName.trim())
-                        showSavePreset = false
-                    },
-                ) { Text("保存") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showSavePreset = false }) { Text("取消") }
             },
         )
     }
 
     // ---- 删除预设确认 ----
     pendingDeletePreset?.let { name ->
-        androidx.compose.material3.AlertDialog(
+        StickerDialog(
             onDismissRequest = { pendingDeletePreset = null },
-            title = { Text("删除预设") },
-            text = { Text("删除作息预设「$name」？当前作息不受影响。") },
-            confirmButton = {
-                TextButton(onClick = {
-                    onDeletePreset(name)
-                    pendingDeletePreset = null
-                }) { Text("删除", color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingDeletePreset = null }) { Text("取消") }
+            title = "删除预设",
+            text = "删除作息预设「$name」？当前作息不受影响。",
+            confirmText = "删除",
+            danger = true,
+            onConfirm = {
+                onDeletePreset(name)
+                pendingDeletePreset = null
             },
         )
     }
@@ -374,7 +379,11 @@ fun SectionTimePage(
                     is24Hour = true,
                 )
                 Dialog(
-                    onDismissRequest = { editingSection = null; pendingStart = null },
+                    onDismissRequest = {
+                        editingSection = null
+                        pendingStart = null
+                        timeDialogError = null
+                    },
                     properties = DialogProperties(usePlatformDefaultWidth = false),
                 ) {
                     Surface(
@@ -391,8 +400,20 @@ fun SectionTimePage(
                                 style = MaterialTheme.typography.titleMedium,
                             )
                             TimePicker(state = timeState)
+                            timeDialogError?.let { err ->
+                                Text(
+                                    err,
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(bottom = 6.dp),
+                                )
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                TextButton(onClick = { editingSection = null; pendingStart = null }) {
+                                TextButton(onClick = {
+                                    editingSection = null
+                                    pendingStart = null
+                                    timeDialogError = null
+                                }) {
                                     Text("取消")
                                 }
                                 TextButton(onClick = {
@@ -400,13 +421,24 @@ fun SectionTimePage(
                                     if (!pickingEnd) {
                                         pendingStart = picked
                                         pickingEnd = true
+                                        timeDialogError = null
                                     } else {
                                         val start = pendingStart ?: current.start
-                                        onSetSectionTimes(settings.sectionTimes.map {
-                                            if (it.section == sec) it.copy(start = start, end = picked) else it
-                                        })
-                                        editingSection = null
-                                        pendingStart = null
+                                        if (!picked.isAfter(start)) {
+                                            // 结束时间必须晚于开始时间，否则课表行高与提醒计算都会出错
+                                            timeDialogError =
+                                                "结束时间需晚于开始时间（开始 ${fmt(start.hour, start.minute)}）"
+                                        } else {
+                                            onSetSectionTimes(settings.sectionTimes.map {
+                                                if (it.section == sec) it.copy(start = start, end = picked) else it
+                                            })
+                                            onShowSnackbar(
+                                                "已更新第 $sec 节：${fmt(start.hour, start.minute)} - ${fmt(picked.hour, picked.minute)}"
+                                            )
+                                            editingSection = null
+                                            pendingStart = null
+                                            timeDialogError = null
+                                        }
                                     }
                                 }) { Text(if (pickingEnd) "确定" else "下一步") }
                             }
@@ -436,33 +468,16 @@ private fun StepperRow(
     ) {
         Text(label, Modifier.weight(1f))
         IconButton(onClick = { onChange((value - step).coerceAtLeast(min)) }, enabled = value > min) {
-            Text("−", style = MaterialTheme.typography.titleMedium)
+            Icon(SketchMinus, contentDescription = "减少", modifier = Modifier.size(18.dp))
         }
         com.buguake.timetable.ui.theme.RollingNumber(
             value = value,
             modifier = Modifier.padding(horizontal = 8.dp),
         )
         IconButton(onClick = { onChange((value + step).coerceAtMost(max)) }, enabled = value < max) {
-            Icon(SketchAdd, contentDescription = "增加")
+            Icon(SketchAdd, contentDescription = "增加", modifier = Modifier.size(18.dp))
         }
     }
 }
 
-/** 玻璃开关卡片容器：glass 开启时为磨砂玻璃面，否则为普通实色 Card。 */
-@Composable
-private fun GlassCard(
-    glass: Boolean,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    if (glass) {
-        com.buguake.timetable.ui.theme.GlassSurface(modifier = modifier) { content() }
-    } else {
-        Card(
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-            ),
-            modifier = modifier,
-        ) { content() }
-    }
-}
+

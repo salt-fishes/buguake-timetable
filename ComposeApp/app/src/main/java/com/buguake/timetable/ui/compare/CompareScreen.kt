@@ -44,14 +44,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.buguake.timetable.data.EntryWithCourse
+import com.buguake.timetable.data.WEEKDAY_SHORT_NAMES
 import com.buguake.timetable.ui.theme.Haptics
 
-private val DAY_LABELS = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 
 /** 单个对比来源的占用：key = day * 100 + section。 */
 private typealias Occupied = Set<Long>
@@ -80,9 +82,9 @@ private fun coveredDays(t: CompareTimetable): IntRange = 1..t.dayCount
 fun CompareScreen(
     timetables: List<com.buguake.timetable.ui.timetable.TimetableInfo>,
     compareTimetables: List<CompareTimetable>,
-    glass: Boolean,
     sectionsPerDay: Int,
     defaultWeek: Int,
+    totalWeeks: Int = 20,
     loadEntries: suspend (Long) -> List<EntryWithCourse>,
     onPickImage: () -> Unit,
     onDeleteCompare: (Long) -> Unit,
@@ -95,8 +97,18 @@ fun CompareScreen(
     // 每个来源的占用集合（含覆盖天数），key = sourceKey
     var dbOccupancy by remember { mutableStateOf(mapOf<Long, Occupied>()) }
     var loading by remember { mutableStateOf(false) }
+    // 图片课表删除确认
+    var pendingDelete by remember { mutableStateOf<CompareTimetable?>(null) }
 
     val selectedDb = timetables.filter { "db:${it.timetable.id}" in selected }
+
+    // 新识别的图片课表自动加入对比；已删除的图片课表从选中集合清理；数据库课表勾选保持不变
+    LaunchedEffect(compareTimetables) {
+        val photoKeys = compareTimetables.map { "photo:${it.id}" }.toSet()
+        val dbKeys = selected.filter { it.startsWith("db:") }.toSet()
+        val next = dbKeys + photoKeys
+        if (next != selected) selected = next
+    }
 
     LaunchedEffect(selected, week) {
         loading = true
@@ -109,29 +121,24 @@ fun CompareScreen(
         loading = false
     }
 
-    Scaffold(
-        containerColor = if (glass) Color.Transparent else MaterialTheme.colorScheme.surface,
-        topBar = {
-            TopAppBar(
-                title = { Text("课表对比（实验性）") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(SketchArrowBack, contentDescription = "返回")
-                    }
-                },
-                actions = {
-                    TextButton(onClick = onPickImage) { Text("从图片添加") }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = if (glass) Color.Transparent else MaterialTheme.colorScheme.surface,
-                ),
-            )
-        },
-    ) { padding ->
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(pageSurfaceColor()),
+    ) {
+        PageTopBar(
+            title = "课表对比（实验性）",
+            onBack = onBack,
+            statusBarPadding = true,
+            actions = {
+                TextButton(onClick = onPickImage) { Text("从图片添加") }
+            },
+        )
         Column(
             Modifier
-                .padding(padding)
-                .fillMaxSize()
+                .weight(1f)
+                .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 104.dp),
@@ -153,37 +160,38 @@ fun CompareScreen(
                     onToggle = { selected = if (key in selected) selected - key else selected + key },
                 )
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
             // ---- 图片对比课表 ----
             compareTimetables.forEach { t ->
                 val key = "photo:${t.id}"
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Checkbox(
-                        checked = key in selected,
-                        onCheckedChange = {
-                            selected = if (key in selected) selected - key else selected + key
-                        },
-                    )
-                    Column(Modifier.weight(1f)) {
-                        Text(t.name, style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "图片识别 · ${t.blocks.size} 个占用块",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                StickerCard(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), shadowOffset = 2.dp) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp),
+                    ) {
+                        Checkbox(
+                            checked = key in selected,
+                            onCheckedChange = {
+                                selected = if (key in selected) selected - key else selected + key
+                            },
                         )
+                        Column(Modifier.weight(1f)) {
+                            Text(t.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "图片识别 · ${t.blocks.size} 个占用块",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        IconButton(onClick = { pendingDelete = t }) {
+                            Icon(
+                                SketchTrash,
+                                contentDescription = "删除 ${t.name}",
+                                tint = MaterialTheme.colorScheme.error,
+                            )
+                        }
                     }
-                    Text(
-                        "删除",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier
-                            .clickable { onDeleteCompare(t.id) }
-                            .padding(8.dp),
-                    )
                 }
             }
             if (timetables.isEmpty() && compareTimetables.isEmpty()) {
@@ -200,16 +208,15 @@ fun CompareScreen(
             // ---- 周选择（仅影响数据库课表） ----
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             ) {
                 Text("对比周：", style = MaterialTheme.typography.labelLarge)
-                Spacer(Modifier.width(6.dp))
-                (1..maxOf(20, defaultWeek)).forEach { w ->
-                    FilterChip(
+                Spacer(Modifier.width(4.dp))
+                (1..maxOf(totalWeeks, defaultWeek).coerceAtLeast(1)).forEach { w ->
+                    StickerChip(
+                        label = "$w",
                         selected = week == w,
                         onClick = { week = w },
-                        label = { Text("$w") },
-                        modifier = Modifier.padding(end = 6.dp),
                     )
                 }
             }
@@ -238,59 +245,70 @@ fun CompareScreen(
                         )
                     }
                 }
-                Row {
-                    Column(Modifier.width(24.dp)) {
-                        Spacer(Modifier.height(20.dp))
-                        repeat(sectionRows) { row ->
-                            Box(Modifier.height(34.dp), contentAlignment = Alignment.Center) {
-                                Text(
-                                    "${row + 1}",
-                                    fontSize = 9.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                    Column {
-                        Row {
-                            repeat(7) { d ->
-                                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                val (freeBg, freeFg) = courseBlockColors(4, dark)     // 绿色粉彩 = 共同空闲
+                val (busyBg, busyFg) = courseBlockColors(2, dark)     // 橙色粉彩 = 有人有课
+                StickerCard(modifier = Modifier.fillMaxWidth(), shadowOffset = 2.dp) {
+                    Row(Modifier.fillMaxWidth().padding(6.dp)) {
+                        Column(Modifier.width(22.dp)) {
+                            Spacer(Modifier.height(22.dp))
+                            repeat(sectionRows) { row ->
+                                Box(Modifier.height(36.dp), contentAlignment = Alignment.Center) {
                                     Text(
-                                        DAY_LABELS[d],
+                                        "${row + 1}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                             }
                         }
-                        repeat(sectionRows) { row ->
-                            Row {
-                                repeat(7) { day ->
-                                    val cell = cells[day][row]
-                                    Box(
-                                        Modifier
-                                            .padding(1.dp)
-                                            .weight(1f)
-                                            .height(34.dp)
-                                            .background(
-                                                when {
-                                                    cell.occupiedBy > 0 -> MaterialTheme.colorScheme.secondaryContainer
-                                                    cell.covered -> MaterialTheme.colorScheme.primaryContainer
-                                                    else -> MaterialTheme.colorScheme.surfaceContainerLow
-                                                },
-                                                RoundedCornerShape(4.dp),
-                                            ),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Row(Modifier.fillMaxWidth()) {
+                                repeat(7) { d ->
+                                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                                         Text(
-                                            when {
-                                                cell.occupiedBy > 0 -> "${cell.occupiedBy}"
-                                                cell.covered -> "闲"
-                                                else -> "?"
-                                            },
-                                            fontSize = 10.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            WEEKDAY_SHORT_NAMES[d],
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.height(22.dp),
                                         )
+                                    }
+                                }
+                            }
+                            repeat(sectionRows) { row ->
+                                Row(Modifier.fillMaxWidth()) {
+                                    repeat(7) { day ->
+                                        val cell = cells[day][row]
+                                        val bg = when {
+                                            cell.occupiedBy > 0 -> busyBg
+                                            cell.covered -> freeBg
+                                            else -> MaterialTheme.colorScheme.surfaceContainerLow
+                                        }
+                                        val fg = when {
+                                            cell.occupiedBy > 0 -> busyFg
+                                            cell.covered -> freeFg
+                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                        Box(
+                                            Modifier
+                                                .padding(1.5.dp)
+                                                .weight(1f)
+                                                .height(36.dp)
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(bg),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                when {
+                                                    cell.occupiedBy > 0 -> "${cell.occupiedBy}"
+                                                    cell.covered -> "闲"
+                                                    else -> "?"
+                                                },
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = fg,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -310,7 +328,7 @@ fun CompareScreen(
                 if (best.isNotEmpty()) {
                     Text(
                         "最长共同空闲：" + best.joinToString("；") { (day, len) ->
-                            "${DAY_LABELS[day - 1]} 连续 $len 节"
+                            "${WEEKDAY_SHORT_NAMES[day - 1]} 连续 $len 节"
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.primary,
@@ -319,6 +337,20 @@ fun CompareScreen(
             }
             Spacer(Modifier.height(32.dp))
         }
+    }
+
+    pendingDelete?.let { t ->
+        StickerDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = "删除图片课表",
+            text = "将删除对比课表「${t.name}」及其识别结果，不可恢复。",
+            confirmText = "删除",
+            danger = true,
+            onConfirm = {
+                pendingDelete = null
+                onDeleteCompare(t.id)
+            },
+        )
     }
 }
 
@@ -331,18 +363,24 @@ private fun SourceRow(
     checked: Boolean,
     onToggle: () -> Unit,
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth(),
+    StickerCard(
+        onClick = onToggle,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        shadowOffset = 2.dp,
     ) {
-        Checkbox(checked = checked, onCheckedChange = { onToggle() })
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp),
+        ) {
+            Checkbox(checked = checked, onCheckedChange = { onToggle() })
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

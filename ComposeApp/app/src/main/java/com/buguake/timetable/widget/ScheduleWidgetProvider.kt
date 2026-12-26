@@ -14,6 +14,7 @@ import com.buguake.timetable.data.EntryWithCourse
 import com.buguake.timetable.data.SettingsRepository
 import com.buguake.timetable.data.TimetableEntity
 import com.buguake.timetable.data.TimeUtils
+import com.buguake.timetable.data.WEEKDAY_SHORT_NAMES
 import com.buguake.timetable.data.WeekCalculator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -257,7 +258,6 @@ open class ScheduleWidgetProvider : AppWidgetProvider() {
 
             val today = LocalDate.now()
             val tomorrow = today.plusDays(1)
-            val dayNames = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
             val (weekLabel, todayRows) = loadRows(context, timetableId, today)
             val (_, tomorrowRows) = loadRows(context, timetableId, tomorrow)
             val timetableName = AppDatabase.getInstance(context).scheduleDao()
@@ -269,11 +269,11 @@ open class ScheduleWidgetProvider : AppWidgetProvider() {
             )
             views.setTextViewText(
                 R.id.widget_day_today,
-                "今天 · ${dayNames[today.dayOfWeek.value - 1]}",
+                "今天 · ${WEEKDAY_SHORT_NAMES[today.dayOfWeek.value - 1]}",
             )
             views.setTextViewText(
                 R.id.widget_day_tomorrow,
-                "明天 · ${dayNames[tomorrow.dayOfWeek.value - 1]}",
+                "明天 · ${WEEKDAY_SHORT_NAMES[tomorrow.dayOfWeek.value - 1]}",
             )
             fillColumn(context, views, R.id.widget_col_today, R.id.widget_empty_today, todayRows.take(4), theme)
             fillColumn(context, views, R.id.widget_col_tomorrow, R.id.widget_empty_tomorrow, tomorrowRows.take(4), theme)
@@ -333,10 +333,9 @@ open class ScheduleWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_title, timetableName)
 
             val today = LocalDate.now()
-            val dayNames = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
             views.setTextViewText(
                 R.id.widget_subtitle,
-                "${today.monthValue}月${today.dayOfMonth}日 ${dayNames[today.dayOfWeek.value - 1]} · $week",
+                "${today.monthValue}月${today.dayOfMonth}日 ${WEEKDAY_SHORT_NAMES[today.dayOfWeek.value - 1]} · $week",
             )
             views.setTextViewText(R.id.widget_count, if (rows.isNotEmpty()) "${rows.size} 节" else "")
 

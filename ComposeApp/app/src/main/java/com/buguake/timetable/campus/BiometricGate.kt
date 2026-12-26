@@ -102,8 +102,15 @@ object BiometricGate {
             val bm = context.getSystemService(android.hardware.biometrics.BiometricManager::class.java)
             return bm?.canAuthenticate() == android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS
         }
-        val fm = context.getSystemService(android.hardware.fingerprint.FingerprintManager::class.java)
-        @Suppress("DEPRECATION")
-        return fm?.isHardwareDetected == true && fm.hasEnrolledFingerprints()
+        // compileSdk 37 已移除 android.hardware.fingerprint.FingerprintManager 类，
+        // 改用字符串获取系统服务 + 反射调用，避免编译期引用被移除的 API（API 27 及以下仍可工作）。
+        val fm = context.getSystemService("fingerprint") ?: return false
+        return try {
+            val detected = fm.javaClass.getMethod("isHardwareDetected").invoke(fm) as? Boolean == true
+            val enrolled = fm.javaClass.getMethod("hasEnrolledFingerprints").invoke(fm) as? Boolean == true
+            detected && enrolled
+        } catch (_: Exception) {
+            false
+        }
     }
 }

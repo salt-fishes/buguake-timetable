@@ -14,8 +14,9 @@ class SchoolIndexStore private constructor(context: Context) {
     private val sync = RepoSyncManager(context)
     private val repoStore = RepoStore.getInstance(context)
 
-    /** 本地缓存索引（首次使用前为 null）。 */
+    /** 本地缓存索引（首次使用前为 null；协议版本不兼容的缓存视为不可用）。 */
     fun loadCached(): SchoolIndexData? = sync.cachedIndex(repoStore.selected())
+        ?.takeIf { it.protocolVersion == SchoolIndexDecoder.SUPPORTED_PROTOCOL_VERSION }
 
     /**
      * 联网刷新索引。version_id 未变且未强制时直接返回缓存，不重复下载。

@@ -1,5 +1,5 @@
 /* 不挂科课表 官网 · 动画与交互（anime.js v4.5）
-   设计依据：docs/superpowers/specs/2026-09-23-buguake-website-design.md §4
+   设计依据：docs/design/website/design.md §4
    规则：只动 transform/opacity；reduced-motion 或 anime 缺失时整体降级为静态可读。
    注意：v4.5 的时间轴 API 是 anime.createTimeline()（v3 的 anime.timeline 已不存在）；
    任何一步异常都必须降级为「全部内容立即可见」，绝不能把页面卡在 opacity:0。 */

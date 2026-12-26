@@ -1,9 +1,37 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- 冷启动 SplashScreen：底色与玻璃默认底一致，退出后落回原主题 -->
+<resources xmlns:tools="http://schemas.android.com/tools">
+
+    <!--
+      应用主题（亮色）。未引入 AppCompat/Material Components，父主题用平台自带，
+      暗色版本见 values-night/themes.xml。
+
+      金标联盟「统一导航条」适配三步在主题层的落点：
+        ① 布局延伸 → MainActivity 的 enableEdgeToEdge()（WindowCompat.setDecorFitsSystemWindows(false)）
+        ② 背景透明 → 下方 statusBarColor/navigationBarColor + enforce*Contrast=false
+        ③ 内容避让 → Compose 侧 statusBarsPadding()/navigationBarsPadding()，输入页另加 imePadding()
+    -->
+    <style name="Theme.App" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <!-- 关闭系统自动叠加的对比度蒙层：导航条背景需与界面贯通（API 29+）。
+             enableEdgeToEdge() 运行时已置 false，此处为主题层兜底，
+             应对部分厂商 ROM（HyperOS/ColorOS/OriginOS）重新施加蒙层的情况。 -->
+        <item name="android:enforceStatusBarContrast" tools:targetApi="q">false</item>
+        <item name="android:enforceNavigationBarContrast" tools:targetApi="q">false</item>
+        <!-- 刘海/挖孔屏：内容延伸进缺口区域，避让交给 Compose insets（API 28+） -->
+        <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="p">shortEdges</item>
+        <!-- 系统栏图标用深色（亮色背景下才有足够对比度；暗色版见 values-night） -->
+        <item name="android:windowLightStatusBar" tools:targetApi="m">true</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="o_mr1">true</item>
+        <!-- 窗口底色对齐 splash，避免退出启动动画到 Compose 首帧之间白闪 -->
+        <item name="android:windowBackground">@color/splash_bg</item>
+    </style>
+
+    <!-- 冷启动 SplashScreen：底色与玻璃默认底一致，退出后落回 Theme.App -->
     <style name="Theme.App.Starting" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/splash_bg</item>
         <item name="windowSplashScreenAnimatedIcon">@android:color/transparent</item>
-        <item name="postSplashScreenTheme">@android:style/Theme.Material.Light.NoActionBar</item>
+        <item name="postSplashScreenTheme">@style/Theme.App</item>
     </style>
 </resources>

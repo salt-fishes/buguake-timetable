@@ -20,7 +20,6 @@ data class CampusFeature(
     val subtitle: String,
     val icon: ImageVector,
     val content: @Composable (
-        glass: Boolean,
         showSnackbar: (String) -> Unit,
         unlockSeq: Int,
         onUnlockConsumed: (Int) -> Unit,
@@ -32,11 +31,10 @@ val CAMPUS_FEATURES: List<CampusFeature> = listOf(
     CampusFeature(
         id = "unlock",
         title = "宿舍开门",
-        subtitle = "一次登录后本机开门，日常无需联网",
+        subtitle = "登录一次，离线开门",
         icon = LockIcon,
-        content = { glass, showSnackbar, unlockSeq, onUnlockConsumed, onBack ->
+        content = { showSnackbar, unlockSeq, onUnlockConsumed, onBack ->
             CampusUnlockScreen(
-                glass = glass,
                 showSnackbar = showSnackbar,
                 autoUnlockSeq = unlockSeq,
                 onUnlockConsumed = onUnlockConsumed,
@@ -47,11 +45,10 @@ val CAMPUS_FEATURES: List<CampusFeature> = listOf(
     CampusFeature(
         id = "exam",
         title = "考试安排",
-        subtitle = "读取考试时间，可写入日历或导出",
+        subtitle = "读取考试时间与考场",
         icon = SketchCalendar,
-        content = { glass, showSnackbar, _, _, onBack ->
+        content = { showSnackbar, _, _, onBack ->
             CampusExamFeature(
-                glass = glass,
                 showSnackbar = showSnackbar,
                 onBack = onBack,
             )
@@ -60,11 +57,10 @@ val CAMPUS_FEATURES: List<CampusFeature> = listOf(
     CampusFeature(
         id = "laundry",
         title = "洗衣房",
-        subtitle = "看洗衣机/烘干机哪台空着，一键去小程序开洗",
+        subtitle = "看空闲洗衣机，一键开洗",
         icon = LaundryIcon,
-        content = { glass, showSnackbar, _, _, onBack ->
+        content = { showSnackbar, _, _, onBack ->
             LaundryFeature(
-                glass = glass,
                 showSnackbar = showSnackbar,
                 onBack = onBack,
             )

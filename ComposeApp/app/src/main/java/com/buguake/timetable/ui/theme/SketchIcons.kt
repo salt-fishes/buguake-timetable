@@ -50,6 +50,11 @@ val SketchClose: ImageVector by lazy {
     sketchIcon("SketchClose", "M6,6 L18,18 M18,6 L6,18")
 }
 
+/** 减号（步进器减一项，与 SketchAdd 配对）。 */
+val SketchMinus: ImageVector by lazy {
+    sketchIcon("SketchMinus", "M5,12 L19,12")
+}
+
 val SketchAdd: ImageVector by lazy {
     sketchIcon("SketchAdd", "M12,5 L12,19 M5,12 L19,12")
 }
@@ -69,6 +74,15 @@ val SketchStar: ImageVector by lazy {
     sketchIcon(
         "SketchStar",
         "M12,4 L14.4,9.2 L20,9.9 L15.9,13.8 L17,19.4 L12,16.6 L7,19.4 L8.1,13.8 L4,9.9 L9.6,9.2 Z",
+    )
+}
+
+/** 实心星：默认门锁的选中态（与「设为默认」的空心星区分）。 */
+val SketchStarFilled: ImageVector by lazy {
+    sketchIcon(
+        "SketchStarFilled",
+        "M12,4 L14.4,9.2 L20,9.9 L15.9,13.8 L17,19.4 L12,16.6 L7,19.4 L8.1,13.8 L4,9.9 L9.6,9.2 Z",
+        filled = true,
     )
 }
 
@@ -122,6 +136,70 @@ val SketchFace: ImageVector by lazy {
     sketchIcon(
         "SketchFace",
         "M12,3.5 A8.5,8.5 0 1 0 12,20.5 A8.5,8.5 0 1 0 12,3.5 M9,10 L9,10.1 M15,10 L15,10.1 M8.5,14.3 A4.6,4.6 0 0 0 15.5,14.3",
+    )
+}
+
+/** 手机（账号输入框前置图标）。 */
+val SketchPhone: ImageVector by lazy {
+    sketchIcon(
+        "SketchPhone",
+        "M7.4,3.8 L9.6,3.8 L10.9,8.3 L9.1,9.7 A11.6,11.6 0 0 0 14.3,14.9 L15.7,13.1 L20.2,14.4 L20.2,16.6 A2.2,2.2 0 0 1 18,18.8 A15.2,15.2 0 0 1 5.2,6 A2.2,2.2 0 0 1 7.4,3.8 Z",
+    )
+}
+
+/** 人形（姓名 / 注册）。 */
+val SketchPerson: ImageVector by lazy {
+    sketchIcon(
+        "SketchPerson",
+        "M12,4.4 A3.1,3.1 0 1 0 12,10.6 A3.1,3.1 0 1 0 12,4.4 M5.6,20 C5.6,15.9 8.4,13.7 12,13.7 C15.6,13.7 18.4,15.9 18.4,20",
+    )
+}
+
+/** 眼睛（显示 / 隐藏敏感信息）。 */
+val SketchEye: ImageVector by lazy {
+    sketchIcon(
+        "SketchEye",
+        "M2.9,12 C5,7.8 8.2,5.6 12,5.6 C15.8,5.6 19,7.8 21.1,12 C19,16.2 15.8,18.4 12,18.4 C8.2,18.4 5,16.2 2.9,12 Z M12,9.3 A2.7,2.7 0 1 0 12,14.7 A2.7,2.7 0 1 0 12,9.3",
+    )
+}
+
+/** 钥匙（找回密码）。 */
+val SketchKey: ImageVector by lazy {
+    sketchIcon(
+        "SketchKey",
+        "M14.9,4.3 A5.2,5.2 0 1 1 9.7,9.5 L4.3,14.9 L4.3,19.7 L9.1,19.7 L9.1,17.1 L11.7,17.1 L11.7,14.5 L14.3,14.5 M14.9,7.9 L15,8",
+    )
+}
+
+/** 短信（验证码输入框）。 */
+val SketchMessage: ImageVector by lazy {
+    sketchIcon(
+        "SketchMessage",
+        "M3.6,5.5 L20.4,5.5 L20.4,18.5 L3.6,18.5 Z M3.6,6.2 L12,13 L20.4,6.2",
+    )
+}
+
+/** 退出登录。 */
+val SketchLogout: ImageVector by lazy {
+    sketchIcon(
+        "SketchLogout",
+        "M9.5,4.5 L4.8,4.5 L4.8,19.5 L9.5,19.5 M13.8,8.2 L17.6,12 L13.8,15.8 M9.2,12 L17.6,12",
+    )
+}
+
+/** 问号（帮助 / 说明）。 */
+val SketchHelp: ImageVector by lazy {
+    sketchIcon(
+        "SketchHelp",
+        "M12,3.6 A8.4,8.4 0 1 0 12,20.4 A8.4,8.4 0 1 0 12,3.6 M9.2,9.5 A2.9,2.9 0 0 1 14.8,10.8 C14.8,12.7 12,13 12,15 M12,17.4 L12,17.5",
+    )
+}
+
+/** 学士帽（学校条目图标，纸绘线稿）。 */
+val SketchSchool: ImageVector by lazy {
+    sketchIcon(
+        "SketchSchool",
+        "M3.5,9 L12,4.5 L20.5,9 L12,13.5 Z M7,11.4 L7,16.2 C7,17.8 9.2,19 12,19 C14.8,19 17,17.8 17,16.2 L17,11.4 M20.5,9 L20.5,14",
     )
 }
 

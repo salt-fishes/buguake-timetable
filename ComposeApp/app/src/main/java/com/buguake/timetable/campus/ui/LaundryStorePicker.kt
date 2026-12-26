@@ -9,6 +9,7 @@ import android.location.Location
 import android.location.LocationManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -43,7 +44,6 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun LaundryStorePicker(
-    glass: Boolean = false,
     store: LaundryStore,
     client: ShunshuiClient,
     showSnackbar: (String) -> Unit,
@@ -57,6 +57,7 @@ fun LaundryStorePicker(
     var results by remember { mutableStateOf<List<LaundryStoreItem>>(emptyList()) }
     var searched by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
+    var searchError by remember { mutableStateOf<String?>(null) }
     // 仅内存：用户本次会话的定位坐标（不入库、不上传）
     var userLoc by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     var locating by remember { mutableStateOf(false) }
@@ -64,9 +65,13 @@ fun LaundryStorePicker(
 
     suspend fun searchNow(kw: String) {
         searching = true
-        results = runCatching { client.searchStores(kw) }
-            .onFailure { if (it is YunmeiNetworkException) showSnackbar(it.message ?: "网络请求失败") }
-            .getOrDefault(emptyList())
+        searchError = null
+        val res = runCatching { client.searchStores(kw) }
+        results = res.getOrDefault(emptyList())
+        res.exceptionOrNull()?.let { err ->
+            searchError = err.message ?: "网络请求失败"
+            if (err is YunmeiNetworkException) showSnackbar(err.message ?: "网络请求失败")
+        }
         searching = false
         searched = true
         store.lastKeyword = kw
@@ -75,11 +80,16 @@ fun LaundryStorePicker(
     suspend fun fetchNearbyNow() {
         val loc = userLoc ?: return
         locating = true
-        val list = runCatching { client.nearStores(loc.first, loc.second) }
-            .onFailure { showSnackbar(it.message ?: "网络请求失败") }
-            .getOrDefault(emptyList())
+        val res = runCatching { client.nearStores(loc.first, loc.second) }
+        if (res.isFailure) {
+            showSnackbar(res.exceptionOrNull()?.message ?: "网络请求失败")
+            locating = false
+            return
+        }
+        val list = res.getOrDefault(emptyList())
         if (list.isNotEmpty()) {
             results = list
+            searchError = null
             store.saveCandidates(list)
             searched = false
         } else {
@@ -126,35 +136,23 @@ fun LaundryStorePicker(
         }
     }
 
-    Scaffold(
-        containerColor = if (glass) androidx.compose.ui.graphics.Color.Transparent
-        else MaterialTheme.colorScheme.surface,
-    ) { padding ->
-        Column(
-            Modifier
-                .padding(padding)
-                .fillMaxSize(),
-        ) {
-            Row(
-                Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onBack) {
-                    Icon(SketchArrowBack, contentDescription = "返回")
-                }
-                Text("选择门店", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(pageSurfaceColor())
+            // 门店搜索框在顶部：键盘弹起时上移，避免被键盘盖住
+            .imePadding(),
+    ) {
+            CampusTopBar(title = "选择门店", onBack = onBack)
 
-            OutlinedTextField(
+            StickerTextField(
                 value = keyword,
                 onValueChange = { keyword = it },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
-                placeholder = { Text("输入完整学校/门店名") },
-                leadingIcon = { Icon(SketchSearch, contentDescription = null) },
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
+                placeholder = "输入完整学校/门店名",
+                leadingIcon = SketchSearch,
             )
 
             Row(
@@ -162,29 +160,28 @@ fun LaundryStorePicker(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Button(
+                StickerButton(
+                    text = if (locating) "定位中…" else "附近门店",
                     onClick = {
                         if (locationUsable) locateAndFetch()
                         else locationLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
                     },
                     enabled = !locating,
-                ) {
-                    Icon(SketchPin, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (locating) "定位中…" else "附近门店")
-                }
+                    icon = SketchPin,
+                )
                 if (searching) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                 }
             }
 
-            Text(
-                if (locationUsable) "定位仅用于本次列出附近门店，不上传、不留存"
-                else "未授权定位：请直接搜索学校名（输入完整名称）",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
+            if (!locationUsable) {
+                Text(
+                    "未开定位 · 输入学校全名搜索",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+            }
 
             val recent = store.recentStores()
             if (recent.isNotEmpty()) {
@@ -209,9 +206,10 @@ fun LaundryStorePicker(
                 if (searched && results.isEmpty() && !searching) {
                     item {
                         Text(
-                            "没搜到。试试更完整的名称（如 XX大学），或用「附近门店」",
+                            searchError?.let { "搜索失败：$it" } ?: "没搜到，换个更完整的名称试试",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (searchError != null) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(vertical = 24.dp),
                         )
                     }
@@ -220,27 +218,23 @@ fun LaundryStorePicker(
                     StoreCard(s, userLoc = userLoc) { onSelect(s) }
                 }
             }
-        }
     }
 }
 
 /** 门店卡片：名称 / 地址 / 标签（+ 附近模式下的距离）。 */
 @Composable
 private fun StoreCard(s: LaundryStoreItem, userLoc: Pair<Double, Double>?, onClick: () -> Unit) {
-    Card(
+    StickerCard(
         onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-        ),
         modifier = Modifier.fillMaxWidth(),
+        shadowOffset = 2.dp,
     ) {
         Row(
             Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text(s.name, style = MaterialTheme.typography.titleSmall)
+                Text(s.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 if (s.address.isNotBlank()) {
                     Text(
                         s.address,
@@ -258,11 +252,8 @@ private fun StoreCard(s: LaundryStoreItem, userLoc: Pair<Double, Double>?, onCli
                 }
             }
             userLoc?.let { loc ->
-                Text(
-                    distanceLabel(distanceKm(loc.first, loc.second, s.lat, s.lng)),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Spacer(Modifier.width(8.dp))
+                StickerBadge(distanceLabel(distanceKm(loc.first, loc.second, s.lat, s.lng)))
             }
         }
     }

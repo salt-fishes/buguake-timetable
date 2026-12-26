@@ -272,12 +272,3 @@ object ClassReminderScheduler {
         "%02d:%02d".format(minutesOfDay / 60, minutesOfDay % 60)
 }
 
-/** 数据或设置变化后的统一刷新入口：更新小组件 + 重排提醒。 */
-object AppRefresh {
-    fun onDataChanged(context: Context) {
-        com.buguake.timetable.widget.ScheduleWidgetProvider.requestUpdate(context)
-        CoroutineScope(Dispatchers.IO).launch {
-            ClassReminderScheduler.reschedule(context)
-        }
-    }
-}

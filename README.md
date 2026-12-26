@@ -45,9 +45,9 @@
 
 ## 🚀 最近更新
 
-**v1.7**（2026-12-26）：贴纸交互物理升级、导入源仓库重做与本站镜像、应用内检查更新、宿舍开门注册 / 找回密码、贴纸设计系统全量应用，以及多级返回、表单校验与 Android 16（API 37）适配。
+**v1.7.1**（2026-12-27）：优化带周末（7 列）课表的课程块显示——放大课程名与教师 / 地点字号，收紧窄列留白，单节块行距收紧避免裁切。
 
-完整记录见 [官网更新日志](https://schedule.saltfish.top/changelog.html) · [GitHub Releases](https://github.com/salt-fishes/buguake-timetable/releases) · [v1.7 发版说明](docs/releases/v1.7.md)。
+完整记录见 [官网更新日志](https://schedule.saltfish.top/changelog.html) · [GitHub Releases](https://github.com/salt-fishes/buguake-timetable/releases) · [v1.7.1 发版说明](docs/releases/v1.7.1.md)（[v1.7](docs/releases/v1.7.md)）。
 
 ## 📚 文档与项目结构
 

@@ -19,7 +19,7 @@
 
 </div>
 
-> 当前版本 **v1.7**｜支持 Android 8.0 及以上（arm64-v8a）｜JDK 21 + Android SDK 37 构建
+> 当前版本 **v1.7.1**｜支持 Android 8.0 及以上（arm64-v8a）｜JDK 21 + Android SDK 37 构建
 
 ## 🖼️ 界面预览
 

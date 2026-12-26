@@ -678,21 +678,26 @@ private fun CourseBlock(
             .border(1.5.dp, borderColor, blockShape)
             .clip(blockShape)
             .then(gestureModifier)
-            .padding(horizontal = 3.dp, vertical = 4.dp)
+            .padding(horizontal = 2.dp, vertical = 4.dp)
     ) {
-        // 一行约 3 字：按去掉内边距后的可用宽度计算（CJK 全角 ≈ 字号）
-        val nameSize = (((maxWidth.value - 8f) / 3f).coerceIn(8f, 14f))
-        // 单节块更矮：收紧行数，避免文字被块底硬切（省略号收尾）
+        // 课程名按块宽自适应：显示周末（7 列）时列宽只有约 49dp，旧公式会把字号压到约 10sp。
+        // 改为按「一行约 3.3 字」换算并抬高下限（10.5sp），窄列下课程名约 12sp、副信息约 9.8sp。
+        val nameSize = (maxWidth.value / 3.35f).coerceIn(10.5f, 14f)
+        // 单节块更矮：收紧行数、行距与行间隔，避免文字被块底硬切（省略号收尾）
         val shortBlock = maxHeight < 84.dp
         val nameMaxLines = if (shortBlock) 2 else 3
         val metaMaxLines = if (shortBlock) 1 else 2
+        val nameLineHeight = if (shortBlock) nameSize * 1.15f else nameSize * 1.22f
+        val metaLineHeight = if (shortBlock) nameSize * 0.92f else nameSize * 0.98f
         // 类型标记放进副信息行，不再拼在课程名后把名字多挤出一行
         val symbol = typeSymbol(entry.type)
         val location = condensedLocation(entry)
         val t = if (showTeacher) entry.teacher else ""
         val l = if (showLocation) location else ""
+        // 显示周末（7 列）时块内可用宽约 40dp：类型符号后省略空格，避免三字姓名被拆成两行
+        val narrowBlock = maxWidth < 44.dp
         val meta = buildString {
-            if (symbol.isNotBlank()) append(symbol).append(' ')
+            if (symbol.isNotBlank()) append(symbol).append(if (narrowBlock) "" else " ")
             if (t.isNotBlank()) append(t)
             if (l.isNotBlank()) append(if (t.isNotBlank()) "@" else "").append(l)
         }.trim()
@@ -702,17 +707,17 @@ private fun CourseBlock(
                 fontSize = nameSize.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = onContainer,
-                lineHeight = (nameSize * 1.22f).sp,
+                lineHeight = nameLineHeight.sp,
                 overflow = TextOverflow.Ellipsis,
                 maxLines = nameMaxLines,
             )
             if (meta.isNotEmpty()) {
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(if (shortBlock) 1.dp else 2.dp))
                 Text(
                     text = meta,
                     fontSize = (nameSize * 0.82f).sp,
                     color = onContainer.copy(alpha = 0.85f),
-                    lineHeight = (nameSize * 0.98f).sp,
+                    lineHeight = metaLineHeight.sp,
                     maxLines = metaMaxLines,
                     overflow = TextOverflow.Ellipsis,
                 )

@@ -15,11 +15,17 @@
 [![License](https://img.shields.io/badge/License-MIT-FFD666?style=flat-square)](LICENSE)
 [![Website](https://img.shields.io/badge/%E5%AE%98%E7%BD%91-schedule.saltfish.top-333464?style=flat-square&logo=cloudflare&logoColor=white)](https://schedule.saltfish.top)
 
-[它能做什么](#-它能做什么) · [下载安装](#-下载安装) · [最近更新](#-最近更新) · [文档与结构](#-文档与项目结构) · [构建与发版](#-构建与发版) · [参与贡献](#-参与贡献)
+[界面预览](#-界面预览) · [它能做什么](#-它能做什么) · [下载安装](#-下载安装) · [最近更新](#-最近更新) · [文档与结构](#-文档与项目结构) · [构建与发版](#-构建与发版) · [参与贡献](#-参与贡献)
 
 </div>
 
 > 当前版本 **v1.7**｜支持 Android 8.0 及以上（arm64-v8a）｜JDK 21 + Android SDK 37 构建
+
+## 🖼️ 界面预览
+
+| 课表 · 亮色 | 今日 · 亮色 | 校园 · 亮色 | 导入源仓库 · 亮色 | 课表 · 暗色 |
+| :---: | :---: | :---: | :---: | :---: |
+| <img src="docs/screenshots/timetable-light.png" width="160" alt="课表周视图（亮色）" /> | <img src="docs/screenshots/today-light.png" width="160" alt="今日页（亮色）" /> | <img src="docs/screenshots/campus-light.png" width="160" alt="校园页（亮色）" /> | <img src="docs/screenshots/repo-light.png" width="160" alt="导入源仓库（亮色）" /> | <img src="docs/screenshots/timetable-dark.png" width="160" alt="课表周视图（暗色）" /> |
 
 ## ✨ 它能做什么
 

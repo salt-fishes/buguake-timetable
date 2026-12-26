@@ -58,7 +58,6 @@
 ComposeApp/   Android 客户端（单模块，Kotlin + Jetpack Compose）
 website/      官网静态站与导入源镜像脚本（Cloudflare Pages）
 docs/         架构、发版规范、各版本说明与设计 / 协议文档
-release.ps1   一键发版脚本（版本号 / 构建 / tag / Release / 官网）
 ```
 
 ## 🔧 构建与发版
@@ -72,12 +71,7 @@ cd ComposeApp
 .\gradlew.bat :app:assembleRelease      # 正式包（R8 压缩；配置签名后产出已签名 APK）
 ```
 
-发版前先写 `docs/releases/vX.Y.md`，再在仓库根执行（规则与检查清单见 [docs/RELEASE.md](docs/RELEASE.md)）：
-
-```powershell
-.\release.ps1 -Version 1.8 -NotesFile docs\releases\v1.8.md -DryRun   # 仅预览发版说明
-.\release.ps1 -Version 1.8 -NotesFile docs\releases\v1.8.md -Deploy   # 发布并部署官网
-```
+发版前先写 `docs/releases/vX.Y.md`；版本号递增、测试与签名构建、GitHub Release、更新源与官网部署的完整步骤及检查清单见 [docs/RELEASE.md](docs/RELEASE.md)。
 
 ## 🤝 参与贡献
 

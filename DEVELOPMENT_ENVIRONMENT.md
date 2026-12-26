@@ -77,7 +77,7 @@
 
 1. **签名文件不入库**：`keystore.properties` 与 `keystore/` 已被 `.gitignore` 排除；
    缺失时 release 构建仍可完成，但产出为 unsigned APK。
-2. **发版依赖**：`release.ps1` 上传 GitHub Release 需要 `gh` CLI（`gh auth login`）；
+2. **发版依赖**：上传 GitHub Release 需要 `gh` CLI（`gh auth login`）；
    部署官网需要 `npx wrangler`（Cloudflare Pages 项目 `schedule`）。
 3. **官网生成物不入库**：`website/downloads/`（APK 与 `update.json`）与 `website/repo/`
    （导入源镜像）由脚本生成，已在 `website/.gitignore` 中排除。
@@ -97,9 +97,7 @@ adb install -r app\build\outputs\apk\release\app-release.apk
 # 权限核查（发布前自检）
 & "$env:ANDROID_HOME\build-tools\37.0.0\aapt2.exe" dump permissions app\build\outputs\apk\release\app-release.apk
 
-# 一键发版（仓库根）：先写 docs/releases/vX.Y.md，规范见 docs/RELEASE.md
-.\release.ps1 -Version 1.8 -NotesFile docs\releases\v1.8.md -DryRun   # 仅预览发版说明
-.\release.ps1 -Version 1.8 -NotesFile docs\releases\v1.8.md -Deploy   # 发布并部署官网
+# 发版（仓库根）：版本号、发版说明 docs/releases/vX.Y.md 与发布步骤见 docs/RELEASE.md
 ```
 
 ## 八、真机信息

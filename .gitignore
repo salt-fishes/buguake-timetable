@@ -46,6 +46,9 @@ hs_err_pid*
 .DS_Store
 Thumbs.db
 
+# ===== 本地发版脚本（不入库）=====
+/release.ps1
+
 # ===== 编辑器本地配置 =====
 .trae/
 

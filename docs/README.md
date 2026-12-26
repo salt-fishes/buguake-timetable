@@ -17,6 +17,8 @@
 | 文档 | 说明 | 状态 |
 |------|------|------|
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Android 客户端架构总览：分层、包职责、导航模型、数据流与扩展指南 | 现行 |
+| [RELEASE.md](RELEASE.md) | 发版规范：版本号、发版说明分类格式、发布步骤、检查清单与回滚 | 现行 |
+| [releases/](releases/) | 各版本发版说明（唯一事实源，v1.7 起） | 现行 |
 | [design/motion-v1.7.md](design/motion-v1.7.md) | 动效升级 · v1.7 开发方案（交互物理、速度形变、倾角投影等） | 开发中 |
 | [design/website/design.md](design/website/design.md) | 官网设计文档（校园贴纸风静态站） | 已上线归档 |
 | [design/website/plan.md](design/website/plan.md) | 官网实施计划 | 已上线归档 |

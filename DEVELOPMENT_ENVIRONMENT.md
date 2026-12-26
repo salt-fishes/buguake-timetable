@@ -97,8 +97,9 @@ adb install -r app\build\outputs\apk\release\app-release.apk
 # 权限核查（发布前自检）
 & "$env:ANDROID_HOME\build-tools\37.0.0\aapt2.exe" dump permissions app\build\outputs\apk\release\app-release.apk
 
-# 一键发版（仓库根）
-.\release.ps1 -Version 1.7 -Notes @("新增 XXX", "修复 YYY")
+# 一键发版（仓库根）：先写 docs/releases/vX.Y.md，规范见 docs/RELEASE.md
+.\release.ps1 -Version 1.8 -NotesFile docs\releases\v1.8.md -DryRun   # 仅预览发版说明
+.\release.ps1 -Version 1.8 -NotesFile docs\releases\v1.8.md -Deploy   # 发布并部署官网
 ```
 
 ## 八、真机信息

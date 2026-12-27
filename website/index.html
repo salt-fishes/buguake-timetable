@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#333464">
 <link rel="icon" type="image/png" href="assets/img/icon-192.png?v=2">
 <link rel="apple-touch-icon" href="assets/img/icon-192.png?v=2">
-<link rel="stylesheet" href="assets/css/main.css?v=3">
+<link rel="stylesheet" href="assets/css/main.css?v=4">
 <script>if(!matchMedia('(prefers-reduced-motion: reduce)').matches){document.documentElement.classList.add('js-anim');setTimeout(function(){if(!window.__siteReady)document.documentElement.classList.remove('js-anim')},5000)}</script>
 </head>
 <body>
@@ -42,13 +42,13 @@
   <div class="hero-copy">
     <span class="badge anim" id="heroBadge">🌐 选学校 → 登教务 → 一键导入</span>
     <h1 class="hero-title">
-      <span class="anim" style="display:block">这学期，</span>
-      <span class="anim" style="display:block"><span class="hl-pen">课表和门锁都别挂科</span></span>
+      <span class="anim line-mask"><span class="line-inner">这学期，</span></span>
+      <span class="anim line-mask"><span class="line-inner"><span class="hl-pen">课表和门锁都别挂科</span></span></span>
     </h1>
     <p class="hero-desc anim">教务网页一键导入课表，覆盖 <strong data-count="200">200+</strong> 学校；回宿舍蓝牙一碰开门。<br>
       还有考试安排、洗衣房空闲查询——都在一个 App 里。</p>
     <div class="hero-cta anim">
-      <a class="btn btn-primary" href="downloads/buguake-v1.7.1.apk" data-latest-download>下载 v1.7.1</a>
+      <a class="btn btn-primary btn-hero-download" href="downloads/buguake-v1.7.1.apk" data-latest-download>下载 v1.7.1</a>
       <a class="btn" href="changelog.html">查看更新日志</a>
       <span class="hero-note">Android 8.0+ · arm64 · 免费</span>
     </div>
@@ -59,8 +59,11 @@
   </div>
 
   <div class="hero-art">
+    <span class="hero-doodle doodle-star" aria-hidden="true">✦</span>
+    <span class="hero-doodle doodle-plus" aria-hidden="true">✧</span>
     <!-- 大手机 · 周视图 -->
     <div class="phone anim" id="heroPhone" aria-hidden="true">
+      <span class="phone-tape">示例课表</span>
       <div class="phone-status"><span>9:41</span><span>📶 🔋</span></div>
       <div class="phone-head">
         <span class="phone-week">第 3 周</span>
@@ -138,17 +141,26 @@
   <h2 class="h2 anim">不只是课表，<span class="mark">是校园生活工具箱</span></h2>
   <div class="hl-grid">
     <article class="hl-card sticker sticker-lg main anim">
-      <div class="icon">🌐</div>
+      <div class="hl-card-top">
+        <div class="icon">🌐</div>
+        <span class="hl-index">01</span>
+      </div>
       <h3>教务网页一键导入</h3>
       <p>选择学校（200+ 覆盖）→ 内嵌浏览器登录教务 → 课程/周次/节次/地点一键导入。正方、超星、青果、URP 通用适配器，输入本校网址即可。</p>
     </article>
     <article class="hl-card sticker sticker-lg anim">
-      <div class="icon">🚪</div>
+      <div class="hl-card-top">
+        <div class="icon">🚪</div>
+        <span class="hl-index">02</span>
+      </div>
       <h3>宿舍蓝牙开门</h3>
       <p>登录一次，门锁密钥加密存本机；日常开门不再联网、不再重复登录。支持指纹/面容验证、长按图标快速开锁。</p>
     </article>
     <article class="hl-card sticker sticker-lg anim">
-      <div class="icon">🧺</div>
+      <div class="hl-card-top">
+        <div class="icon">🧺</div>
+        <span class="hl-index">03</span>
+      </div>
       <h3>洗衣房空闲查询</h3>
       <p>哪台洗衣机空着、还剩多久实时倒计时，空闲的排前面；一键跳官方小程序开洗。无需登录、不上传数据。</p>
     </article>
@@ -179,10 +191,13 @@
 
   <!-- 隐私横幅 -->
   <div class="privacy-band anim">
-    <div class="icon">🧿</div>
+    <div class="pb-icon">🧿</div>
     <div class="pb-body">
       <h3>你的数据，只留在你的手机上</h3>
       <p>课表全部本地存储；教务账号密码只在内嵌浏览器会话内使用，云莓凭据与考试缓存经 Android Keystore AES-256/GCM 加密存本机；洗衣房查询无需登录、不上传任何数据。无广告、无统计埋点，卸载即删除全部本地数据。</p>
+      <div class="pb-tags">
+        <span>本地存储</span><span>AES-256/GCM 加密</span><span>无广告 · 无埋点</span><span>卸载即删除</span>
+      </div>
     </div>
     <a class="btn" href="privacy.html">隐私政策全文 →</a>
   </div>
@@ -204,11 +219,13 @@
       </div>
     </div>
     <aside class="dl-notes">
-      <b>v1.7 亮点</b><br>
-      ⚡ 贴纸交互物理：速度形变 · 捏起投影 · 纸面受力<br>
-      📦 重做导入源仓库 · 新增本站镜像<br>
-      🔄 应用内检查更新：下载 + 校验 + 安装<br>
-      🚪 宿舍开门支持注册云莓账号 / 找回密码
+      <b>v1.7 亮点</b>
+      <ul class="dl-note-list">
+        <li>⚡ 贴纸交互物理：速度形变 · 捏起投影 · 纸面受力</li>
+        <li>📦 重做导入源仓库 · 新增本站镜像</li>
+        <li>🔄 应用内检查更新：下载 + 校验 + 安装</li>
+        <li>🚪 宿舍开门支持注册云莓账号 / 找回密码</li>
+      </ul>
     </aside>
   </div>
 </section>
@@ -320,6 +337,6 @@
 </footer>
 
 <script src="assets/js/anime.min.js?v=4.5.0"></script>
-<script src="assets/js/main.js?v=6"></script>
+<script src="assets/js/main.js?v=7"></script>
 </body>
 </html>

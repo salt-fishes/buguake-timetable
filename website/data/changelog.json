@@ -2,17 +2,18 @@
   "versions": [
     {
       "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.7.1",
+      "source": "release",
       "date": "2026-12-26",
       "items": [
         "优化｜显示周末时放大课程块字号：课程名约 12sp、教师与地点约 9.8sp，窄列更清晰",
         "优化｜显示周末时收紧课程块左右留白，类型符号后不再留空格，三字姓名不再被拆行",
         "优化｜单节课程块收紧行距，避免字号放大后底部文字被裁切"
       ],
-      "source": "release",
       "version": "1.7.1"
     },
     {
       "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.7",
+      "source": "release",
       "date": "2026-12-26",
       "items": [
         "新增｜贴纸交互物理升级：底栏、周数滑杆与课程块支持速度形变、按压落位、方向性按压、越界阻尼与捏起投影",
@@ -34,11 +35,11 @@
         "技术｜导航外壳、覆盖页宿主、设计系统与数据层完成拆分重组，移除旧玻璃透底与废弃代码",
         "技术｜数据库结构与旧设置保持兼容，升级不丢数据；新增「安装未知应用」权限仅用于应用内更新"
       ],
-      "source": "release",
       "version": "1.7"
     },
     {
       "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.6.1",
+      "source": "release",
       "date": "2026-09-27",
       "items": [
         "底栏胶囊拖拽重做：拖动时与手指 1:1 跟手（此前要松手才跳到目标），跨槽位轻震、松手弹簧吸附到位",
@@ -52,11 +53,11 @@
         "跟随系统「动画时长缩放」：系统关掉动画后，应用内自定义动效一并瞬时完成",
         "修复今日页课程进度条会先冲过 100% 再回落的问题"
       ],
-      "source": "release",
       "version": "1.6.1"
     },
     {
       "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.6",
+      "source": "release",
       "date": "2026-09-26",
       "items": [
         "全新「校园贴纸风」界面，与官网同款设计语言，亮/暗双主题重做",
@@ -69,11 +70,11 @@
         "修复暗色模式下深蓝文字与描边可读性问题",
         "隐私政策与说明文档全面更新（声明可对照源码核验）"
       ],
-      "source": "release",
       "version": "1.6"
     },
     {
       "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.5.1",
+      "source": "release",
       "date": "2026-09-19",
       "items": [
         "修复「课表管理 → 新建 → 空白课表」不生效：该来源的分支此前是空实现，弹窗关闭却什么都没建，现在会真正创建空白课表并自动切换过去",
@@ -81,11 +82,11 @@
         "导入页的目标课表选择弹窗改为「新建空白课表 / 已有课表」显式切换：新建后自动设为当前课表并提示结果，创建失败会显示具体原因",
         "执行导入时若内嵌浏览器还没打开教务页面，改为提示先打开并登录教务系统，不再静默无反应"
       ],
-      "source": "release",
       "version": "1.5.1"
     },
     {
       "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.5",
+      "source": "release",
       "date": "2026-09-19",
       "items": [
         "校园页新增「洗衣房」：门店可搜索 / 按附近选择，查看洗衣机、烘干机实时状态与剩余时间，空闲的排前面，剩余时间本地倒计时",
@@ -99,11 +100,11 @@
         "通用适配器新增顶栏网址输入：没有默认入口时直接进入输入态，标题栏显示教务页标题，随时可改教务网址",
         "启动速度优化：偏好首读、玻璃背景图解码、首页考试数据读取移出主线程，缓解冷启动卡顿"
       ],
-      "source": "release",
       "version": "1.5"
     },
     {
       "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.4",
+      "source": "release",
       "date": "2026-09-12",
       "items": [
         "**宿舍开门页整页重构**：解决该页文字重叠问题，数据详情页与主页转场和全应用一致",
@@ -116,11 +117,11 @@
         "关于页更新记录改为默认收起",
         "**安装**：下载下方 APK（需 Android 8.0+）"
       ],
-      "source": "release",
       "version": "1.4"
     },
     {
       "url": null,
+      "source": "about",
       "date": null,
       "items": [
         "考试安排合并进首页课表：教务读取的考试按真实时间自动落位，节次轴自动显示考试时间区间；块内显示学分 / 座位号 / 地点",
@@ -132,21 +133,21 @@
         "门锁改为手动同步，进页面不再自动刷新",
         "小组件 2×4 改为 4×2 双栏：左栏今天、右栏明天"
       ],
-      "source": "about",
       "version": "1.3"
     },
     {
       "url": null,
+      "source": "about",
       "date": null,
       "items": [
         "考试安排上线：应用内登录正方教务，自动读取考试时间 / 考场 / 座位号，支持列表与周次视图、写入日历与导出",
         "多课表绑定小组件：每个桌面小组件可绑定不同课表"
       ],
-      "source": "about",
       "version": "1.2"
     },
     {
       "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.1",
+      "source": "release",
       "date": "2026-09-11",
       "items": [
         "**宿舍开门改为离线优先**：登录一次后，门锁密钥经 Android Keystore（AES-256/GCM）加密只存本机，",
@@ -159,11 +160,11 @@
         "安装包：`app-release.apk`（`com.buguake.timetable` v1.1 / versionCode 3，Android 8.0+，arm64-v8a），",
         "已使用本应用专属证书签名。完整变更见仓库提交记录与 `docs/privacy-compliance.md`。"
       ],
-      "source": "release",
       "version": "1.1"
     },
     {
       "url": null,
+      "source": "about",
       "date": null,
       "items": [
         "版本号正式升级为 1.0；宿舍开门支持记住真实 MAC 快速开锁",
@@ -171,20 +172,19 @@
         "底部导航「校园」换用学校图标；关于页新增手动「检查更新」",
         "隐私政策与联网说明按实际行为重新校正"
       ],
-      "source": "about",
       "version": "1.0"
     },
     {
       "url": null,
+      "source": "about",
       "date": null,
       "items": [
         "教务网页导入上线（基于拾光开源适配生态）；校园页上线云莓宿舍蓝牙开门",
         "多课表 / 周视图 / 小组件 / 提醒 / 日历同步 / 课表对比；液态玻璃界面风格"
       ],
-      "source": "about",
       "version": "0.1.0"
     }
   ],
-  "latest": "1.7.1",
-  "generatedAt": "2026-12-26T16:45:11Z"
+  "generatedAt": "2026-12-27T01:44:55Z",
+  "latest": "1.7.1"
 }

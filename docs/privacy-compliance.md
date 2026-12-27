@@ -69,7 +69,7 @@
 
 ## 七、与政策文档的一致性
 
-本记录对应的用户可见说明：应用内「关于 → 隐私政策」（`assets/html/privacy.html`）、仓库根 `PRIVACY_POLICY.md`（v1.2）。
+本记录对应的用户可见说明：应用内「关于 → 隐私政策」（当时为 `assets/html/privacy.html`，现已改为原生页面 `PrivacyPage.kt`）、仓库根 `PRIVACY_POLICY.md`（v1.2）。
 权限清单、联网行为、数据存储与删除、免责声明四处口径一致。
 
 ## 八、v1.2 增量自查（校园考试安排）

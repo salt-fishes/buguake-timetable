@@ -33,7 +33,7 @@ MainActivity（Splash / edge-to-edge / 快捷方式 Intent）
 | `ui/theme/` | 贴纸设计系统：`Color` / `Theme` / `ThemeColor`、`StickerSurface`（卡片/硬投影/徽章/图标块）、`StickerControls`（按钮/chip/输入框）、`StickerOverlays`（底部弹层/对话框/页头/分区标题）、`AppBackdrop`（自定义背景层）、`PageSurface`、`PageStepHost`、`Anim` / `AppMotion` / `StickerMotion` / `Haptics` / `ThemeReveal` / `SketchIcons` / `AppIcons` / `TiltSensor` |
 | `ui/timetable/` | 课表主屏与周网格拆分为 `TimetableScreen` + `WeekGrid`（网格/拖拽/课程块/时间红线）；`AddCourseSheet` / `CourseDetailSheet` / `CourseEditSheet` / `MoveDayDialog`；`TimetableManagePage` / `TimetableDialogs` / `WidgetBindPage` / `TimetableModels`；`TimetableShare` / `WeekSnapSlider` |
 | `ui/today/` | 今日页：当前课/下一节/时间轴，可点开课程详情；空课表引导卡 |
-| `ui/mine/` | 我的页：`MineScreen`（状态/对话框/一级首页）、`MineDetailPages`（显示样式/日历导出/数据管理/导入源仓库二级页）、`MineRows`（列表行组件）、`RepoSettings`、`SectionTimePage`、`ReminderPage`、`ThemeColorPicker`、`AboutPage`、`PrivacyPage`、`HtmlDocScreen` |
+| `ui/mine/` | 我的页：`MineScreen`（状态/对话框/一级首页）、`MineDetailPages`（显示样式/日历导出/数据管理/导入源仓库二级页）、`MineRows`（列表行组件）、`RepoSettings`、`SectionTimePage`、`ReminderPage`、`ThemeColorPicker`、`AboutPage`、`PrivacyPage`（两者均为原生 Compose 贴纸页） |
 | `ui/compare/` | 课表对比：`CompareScreen`、`OccupancyReviewScreen`、`CompareRepository`（图片对比课表本地存储） |
 | `campus/` | 云莓开门（`YunmeiClient`、`BleUnlocker`、`CampusStore`、`LocalCrypto`、`BiometricGate`、`QuickUnlock`）、考试（`campus/exam/`）、洗衣房（`campus/laundry/`）、`LaundryLaunch` |
 | `campus/ui/` | 校园首页与功能注册表（`CampusFeature`）、`CampusScreen`、`CampusTopBar`；宿舍开门（`CampusUnlockScreen` + `UnlockComponents` + `CampusAuthScreens`）；`LaundryFeature` / `LaundryScreen` / `LaundryStorePicker`；`CampusExamFeature` / `CampusExamScreen` / `CampusExamSettingsScreen` / `CampusExamImportScreen` / `CampusExamWeek` |

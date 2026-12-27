@@ -57,8 +57,8 @@
 
 ## 3. 发版步骤
 
-1. **准备**：功能与文档完成，写好 `docs/releases/vX.Y.md`；若涉及权限或隐私变化，同步更新三处隐私文档：
-   `PRIVACY_POLICY.md`、`ComposeApp/app/src/main/assets/html/privacy.html`、`website/privacy.html`；更新 README「最近更新」摘要。
+1. **准备**：功能与文档完成，写好 `docs/releases/vX.Y.md`；若涉及权限或隐私变化，同步更新三处隐私政策：
+   `PRIVACY_POLICY.md`、App 内原生页面 `ComposeApp/app/src/main/java/com/buguake/timetable/ui/mine/PrivacyPage.kt`、`website/privacy.html`；更新 README「最近更新」摘要。
 2. **递增版本号**：`ComposeApp/app/build.gradle.kts` 中 `versionCode` +1、`versionName` 改为 `X.Y`。
 3. **更新 `about.html`**：在 `ComposeApp/app/src/main/assets/html/about.html` 的 `verlist` 顶部插入 `vX.Y` 段，条目写为 `分类｜正文`。
 4. **更新 README 当前版本行**：

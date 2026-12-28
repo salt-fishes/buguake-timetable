@@ -240,7 +240,7 @@ fun AppRoot() {
                                         onCourseClick = { timetableUi.selectedEntry = it },
                                         onShowSnackbar = showSnackbar,
                                         onImportClick = {
-                                            timetableUi.presetImportTableId = 0L
+                                            timetableUi.importSuggestedName = ""
                                             shell.openOverlay(ShellOverlay.WebImport)
                                         },
                                         onAddClick = { timetableUi.openAddCourse() },
@@ -273,7 +273,7 @@ fun AppRoot() {
                                         settings = settings,
                                         onCourseClick = { timetableUi.selectedEntry = it },
                                         onImportClick = {
-                                            timetableUi.presetImportTableId = 0L
+                                            timetableUi.importSuggestedName = ""
                                             shell.openOverlay(ShellOverlay.WebImport)
                                         },
                                         onAddClick = { timetableUi.openAddCourse() },
@@ -294,7 +294,7 @@ fun AppRoot() {
                                         courseCount = courses.size,
                                         entryCount = entries.size,
                                         onImport = {
-                                            timetableUi.presetImportTableId = 0L
+                                            timetableUi.importSuggestedName = ""
                                             shell.openOverlay(ShellOverlay.WebImport)
                                         },
                                         onSetSemesterStart = { date ->

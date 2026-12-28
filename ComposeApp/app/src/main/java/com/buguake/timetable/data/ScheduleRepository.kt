@@ -92,6 +92,14 @@ class ScheduleRepository(private val dao: ScheduleDao) {
 
     /** 导入/覆盖指定课表（整表替换，条目级联）。 */
     suspend fun importSchedule(parsed: ParsedSchedule, timetableId: Long) {
+        dao.replaceTimetable(timetableId, buildImportItems(parsed, timetableId))
+    }
+
+    /** 解析结果 → 课程与条目实体列表（颜色稳定分配、条目级教师回退课程级）。 */
+    private fun buildImportItems(
+        parsed: ParsedSchedule,
+        timetableId: Long,
+    ): List<Pair<CourseEntity, List<ScheduleEntryEntity>>> {
         val byName = LinkedHashMap<String, CourseEntity>()
         val entriesByCourse = LinkedHashMap<String, MutableList<ScheduleEntryEntity>>()
         // 颜色唯一分配：不同课程名拿到不同色板索引（色板 12 组，超出部分才回用）
@@ -115,7 +123,7 @@ class ScheduleRepository(private val dao: ScheduleDao) {
         for (e in parsed.entries) {
             entriesByCourse.getOrPut(e.course) { mutableListOf() }.add(
                 ScheduleEntryEntity(
-                    courseId = 0L, // replaceTimetable 事务内回填
+                    courseId = 0L, // replaceTimetable / applyTimetableImport 事务内回填
                     dayOfWeek = e.dayOfWeek,
                     startSection = e.startSection,
                     endSection = e.endSection,
@@ -131,8 +139,87 @@ class ScheduleRepository(private val dao: ScheduleDao) {
                 )
             )
         }
-        val items = byName.map { (name, course) -> course to (entriesByCourse[name] ?: emptyList()) }
-        dao.replaceTimetable(timetableId, items)
+        return byName.map { (name, course) -> course to (entriesByCourse[name] ?: emptyList()) }
+    }
+
+    // ---- 适配脚本导入（选择目标课表后统一落库） ----
+
+    /**
+     * 把一次适配脚本解析结果写入指定课表（单事务）：
+     * 覆盖课程/条目；按脚本提供情况更新学期配置、作息时间与组合作息规则。
+     */
+    suspend fun applyImportedTimetable(timetableId: Long, data: ImportedTimetable) {
+        val tt = dao.getTimetable(timetableId)
+            ?: throw IllegalStateException("目标课表不存在")
+        val items = buildImportItems(data.schedule, timetableId)
+
+        var updated = tt
+        data.config?.let { cfg ->
+            if (cfg.semesterStartDate != null) {
+                val millis = WeekCalculator.mondayOfWeek(cfg.semesterStartDate, 1)
+                    .atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                updated = updated.copy(startMillis = millis)
+            }
+            updated = updated.copy(totalWeeks = cfg.semesterTotalWeeks.coerceIn(8, 30))
+        }
+        data.timeSlots?.let { slots ->
+            updated = updated.copy(
+                sectionTimesCsv = SettingsRepository.encodeSections(slots),
+                sectionsPerDay = slots.maxOf { it.section },
+            )
+        }
+
+        val combos = data.comboRules
+        val comboEntities: List<ComboScheduleRuleEntity>? = when {
+            combos != null -> combos.mapIndexed { index, rule ->
+                ComboScheduleRuleEntity(
+                    timetableId = timetableId,
+                    comboName = data.comboName,
+                    ruleName = rule.ruleName,
+                    startDate = rule.startDate,
+                    endDate = rule.endDate,
+                    defaultClassDuration = rule.defaultClassDuration,
+                    defaultBreakDuration = rule.defaultBreakDuration,
+                    sectionTimesCsv = SettingsRepository.encodeSections(rule.timeSlots),
+                    sortOrder = index,
+                )
+            }
+            // 新基础作息覆盖后旧组合作息（按旧基础对齐）已失效，清除避免继续生效
+            data.timeSlots != null -> emptyList()
+            else -> null
+        }
+
+        dao.applyTimetableImport(
+            timetable = updated.takeIf { it != tt },
+            timetableId = timetableId,
+            items = items,
+            comboRules = comboEntities,
+        )
+    }
+
+    /**
+     * 导入为新课表：按脚本配置（缺省用当前开学日/周数）建表并写入全部导入数据。
+     * 写入失败时回滚删除新建的空课表。
+     */
+    suspend fun createTimetableFromImport(
+        name: String,
+        defaultStartMillis: Long,
+        defaultTotalWeeks: Int,
+        data: ImportedTimetable,
+    ): Long {
+        val startMillis = data.config?.semesterStartDate?.let {
+            WeekCalculator.mondayOfWeek(it, 1)
+                .atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        } ?: defaultStartMillis
+        val totalWeeks = (data.config?.semesterTotalWeeks ?: defaultTotalWeeks).coerceIn(8, 30)
+        val id = createTimetable(name, startMillis, totalWeeks)
+        try {
+            applyImportedTimetable(id, data)
+        } catch (e: Throwable) {
+            runCatching { dao.deleteTimetable(id) }
+            throw e
+        }
+        return id
     }
 
     /** 清除指定课表（课程与排课级联）。 */

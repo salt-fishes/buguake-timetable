@@ -110,8 +110,8 @@ internal fun TimetableManageOverlay(
                 uiState.showNewTimetableDialog = true
             },
             onImportFromWeb = {
-                // 不预建课表：直接进导入流程，在导入页里选目标
-                uiState.presetImportTableId = 0L
+                // 不预建课表：直接进导入流程，导入成功后再选择保存目标
+                uiState.importSuggestedName = ""
                 state.openOverlay(ShellOverlay.WebImport)
             },
             onBack = { state.closeOverlay() },

@@ -7,49 +7,43 @@ import android.annotation.SuppressLint
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.animation.togetherWith
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
-import com.buguake.timetable.ui.theme.AppMotion
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import com.buguake.timetable.BuildConfig
+import com.buguake.timetable.data.AppRefresh
 import com.buguake.timetable.data.ScheduleRepository
 import com.buguake.timetable.data.SettingsRepository
+import com.buguake.timetable.ui.theme.AppMotion
 import com.buguake.timetable.ui.timetable.TimetableInfo
-import com.buguake.timetable.data.AppRefresh
 import com.buguake.timetable.webimport.AdapterData
 import com.buguake.timetable.webimport.SchoolData
+import com.buguake.timetable.webimport.WebImportResult
 import com.buguake.timetable.webimport.bridge.JS_BRIDGE_INIT
 import com.buguake.timetable.webimport.bridge.WebBridgeHandler
 import com.buguake.timetable.webimport.bridge.WebDialogHost
 import com.buguake.timetable.webimport.bridge.wrapAdapterScript
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** 桥弹窗的 UI 状态（Host 渲染，Handler 回调驱动）。 */
 private sealed interface BridgeDialog {
@@ -78,8 +72,11 @@ private sealed interface BridgeDialog {
 }
 
 /**
- * 教务网页导入屏：内嵌浏览器登录教务 → 选目标课表 → 注入适配器脚本执行导入。
+ * 教务网页导入屏：内嵌浏览器登录教务 → 执行适配器脚本解析导入数据 →
+ * 解析成功后选择保存到新课表或覆盖已有课表。
+ *
  * 账号密码只在 WebView 会话内；「清除登录」一键清 Cookie。
+ * 脚本执行期间不写数据库，目标课表在导入成功后再选择。
  */
 @SuppressLint("SetJavaScriptEnabled")
 @OptIn(ExperimentalMaterial3Api::class)
@@ -91,8 +88,8 @@ fun ImportWebViewScreen(
     timetables: List<TimetableInfo>,
     defaultStartMillis: Long,
     defaultTotalWeeks: Int,
-    /** 已建好的目标课表 id（「新建课表 → 从教务网站导入」路径）：有值时不再弹课表选择。 */
-    presetImportTableId: Long? = null,
+    /** 「新建课表 → 从教务网站导入」传入的预填名称，不预先创建空课表。 */
+    suggestedTimetableName: String? = null,
     onFinished: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -103,16 +100,14 @@ fun ImportWebViewScreen(
 
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var progress by remember { mutableStateOf(0) }
-    var importTableId by remember { mutableStateOf(presetImportTableId) }
-    var showTablePicker by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<BridgeDialog?>(null) }
-    var injectedAtTable by remember { mutableStateOf<Long?>(null) }
-    // 适配器脚本顶层 const 在全局作用域：同页二次注入会冲突，先重载页面再自动注入
-    var pendingInject by remember { mutableStateOf(false) }
+    // 脚本执行完成后待保存的导入结果
+    var pendingResult by remember { mutableStateOf<WebImportResult?>(null) }
+    var savingImport by remember { mutableStateOf(false) }
+    var saveError by remember { mutableStateOf<String?>(null) }
     // 桌面模式：教务/CAS 页面按 PC 设计，手机 UA 常被拒或排版错乱；默认开启
     var desktopMode by remember { mutableStateOf(true) }
-    // 地址栏：通用适配器没有默认入口，必须由使用者自己填教务网址。
-    // 无默认入口时直接进入编辑态，避免出现"看似空白、不知从何下手"的页面（对齐拾光 WebViewScreen）。
+    // 无默认入口时直接进入编辑态，避免出现"看似空白、不知从何下手"的页面（对齐拾光 WebViewScreen）
     var currentUrl by remember { mutableStateOf(adapter.importUrl) }
     var urlInput by remember { mutableStateOf(adapter.importUrl) }
     var isEditingUrl by remember { mutableStateOf(adapter.importUrl.isBlank()) }
@@ -128,7 +123,6 @@ fun ImportWebViewScreen(
 
     val handler = remember {
         WebBridgeHandler(
-            context = context,
             scope = scope,
             dialogHost = object : WebDialogHost {
                 override fun showAlert(title: String, content: String, confirmText: String, onResult: (Boolean) -> Unit) {
@@ -157,29 +151,28 @@ fun ImportWebViewScreen(
             },
             showToast = { msg -> SystemPrompt.toast(context, msg) },
             evaluateJs = ::evaluateJs,
-            settingsRepo = settingsRepo,
-            scheduleRepo = scheduleRepo,
-            onTaskCompleted = {
-                SystemPrompt.toast(context, "导入任务完成，已返回")
-                AppRefresh.onDataChanged(context)
-                onFinished()
+            onImportReady = { result ->
+                dialog = null
+                saveError = null
+                savingImport = false
+                pendingResult = result
             },
         )
     }
 
-    // 拾光桥对象：适配器脚本 → Native（与考试读取共用同一套 WebView 外壳，只是桥名与脚本不同）
+    // 拾光桥对象：适配器脚本 → Native。JS 接口运行在 WebView 后台线程，
+    // 所有消息统一切到主线程处理，避免在后台线程改 Compose 状态导致闪退。
     val shiguangBridge = remember {
         object {
             @JavascriptInterface
             fun postMessage(msg: String?) {
                 msg ?: return
-                handler.onMessageReceived(msg)
+                scope.launch(Dispatchers.Main) {
+                    handler.onMessageReceived(msg)
+                }
             }
         }
     }
-
-    // 目标课表变化同步给 Handler（保存动作以此为作用域）
-    LaunchedEffect(importTableId) { handler.importTableId = importTableId }
 
     // 系统返回 / 顶栏返回统一行为：先退出地址栏编辑 → WebView 可后退则退页面 → 退出导入
     fun handleBack() {
@@ -191,7 +184,7 @@ fun ImportWebViewScreen(
             if (wv != null && wv.canGoBack()) wv.goBack() else onBack()
         }
     }
-    BackHandler(enabled = true) { handleBack() }
+    BackHandler(enabled = pendingResult == null) { handleBack() }
     var showClearLoginConfirm by remember { mutableStateOf(false) }
 
     fun goToUrl(raw: String) {
@@ -205,18 +198,6 @@ fun ImportWebViewScreen(
     }
 
     fun injectAdapter() {
-        val tableId = importTableId ?: run {
-            android.util.Log.i("TimetableCreate", "injectAdapter：importTableId 为空 → 打开课表选择弹窗")
-            showTablePicker = true
-            return
-        }
-        android.util.Log.i("TimetableCreate", "injectAdapter tableId=$tableId currentUrl=$currentUrl")
-        if (injectedAtTable != null) {
-            android.util.Log.i("WebImport", "同页重复注入：先重载页面再自动执行")
-            pendingInject = true
-            webViewRef?.reload()
-            return
-        }
         val wv = webViewRef
         if (wv == null || currentUrl.isBlank() || currentUrl == "about:blank") {
             // 还没进任何教务页面就注入，脚本找不到页面元素会静默失败——先把原因说清楚
@@ -227,10 +208,67 @@ fun ImportWebViewScreen(
             }
             return
         }
-        injectedAtTable = tableId
         handler.resetSessionState()
-        evaluateJs("window.currentTableId = '$tableId';\n" + wrapAdapterScript(jsContent), null)
+        pendingResult = null
+        saveError = null
+        evaluateJs(wrapAdapterScript(jsContent), null)
         SystemPrompt.toast(context, "已注入适配器脚本，正在执行…")
+    }
+
+    fun saveToNewTimetable(name: String) {
+        val result = pendingResult ?: return
+        if (savingImport) return
+        savingImport = true
+        saveError = null
+        scope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) {
+                    scheduleRepo.createTimetableFromImport(
+                        name = name.trim().ifBlank { "导入课表" },
+                        defaultStartMillis = defaultStartMillis,
+                        defaultTotalWeeks = defaultTotalWeeks,
+                        data = result.timetable,
+                    )
+                }
+            }
+            outcome.onSuccess { id ->
+                savingImport = false
+                pendingResult = null
+                settingsRepo.setActiveTimetable(id)
+                AppRefresh.onDataChanged(context)
+                SystemPrompt.toast(context, "导入成功，已保存到《${name.trim().ifBlank { "导入课表" }}》")
+                onFinished()
+            }.onFailure { e ->
+                savingImport = false
+                saveError = "保存失败：${e.message ?: "未知错误"}"
+            }
+        }
+    }
+
+    fun saveToExistingTimetable(id: Long) {
+        val result = pendingResult ?: return
+        if (savingImport) return
+        savingImport = true
+        saveError = null
+        val targetName = timetables.firstOrNull { it.timetable.id == id }?.timetable?.name ?: "已选课表"
+        scope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) {
+                    scheduleRepo.applyImportedTimetable(id, result.timetable)
+                }
+            }
+            outcome.onSuccess {
+                savingImport = false
+                pendingResult = null
+                settingsRepo.setActiveTimetable(id)
+                AppRefresh.onDataChanged(context)
+                SystemPrompt.toast(context, "导入成功，已覆盖《$targetName》")
+                onFinished()
+            }.onFailure { e ->
+                savingImport = false
+                saveError = "保存失败：${e.message ?: "未知错误"}"
+            }
+        }
     }
 
     Column(
@@ -309,60 +347,53 @@ fun ImportWebViewScreen(
                 },
             )
         }
-            androidx.compose.animation.AnimatedVisibility(
-                visible = progress < 100,
-                enter = androidx.compose.animation.expandVertically(com.buguake.timetable.ui.theme.AppMotion.spatial()) +
-                    androidx.compose.animation.fadeIn(com.buguake.timetable.ui.theme.AppMotion.effects()),
-                exit = androidx.compose.animation.shrinkVertically(com.buguake.timetable.ui.theme.AppMotion.spatialFast()) +
-                    androidx.compose.animation.fadeOut(com.buguake.timetable.ui.theme.AppMotion.effectsFast()),
-            ) {
-                val animatedProgress by androidx.compose.animation.core.animateFloatAsState(
-                    targetValue = progress / 100f,
-                    animationSpec = com.buguake.timetable.ui.theme.AppMotion.effects(),
-                    label = "webProgress",
-                )
-                LinearProgressIndicator(
-                    progress = { animatedProgress },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            JwxtWebView(
-                bridgeName = "_shiguangNativeBridge",
-                bridge = shiguangBridge,
-                startUrl = adapter.importUrl.takeIf { it.isNotBlank() },
-                desktopMode = desktopMode,
-                onPageStarted = { view, url ->
-                    // 正式包不打印页面地址：教务 URL 常带会话参数
-                    if (BuildConfig.DEBUG) android.util.Log.i("WebImport", "页面加载: $url")
-                    val real = url.takeIf { it.isNotBlank() && it != "about:blank" }
-                    if (real != null) {
-                        currentUrl = real
-                        // 正在编辑时不覆盖用户输入，否则打字会被导航事件打断
-                        if (!isEditingUrl) urlInput = real
-                    }
-                    // 新页面 = 新 JS 全局作用域，重复注入守卫复位
-                    injectedAtTable = null
-                    // 每次导航都确保桥已挂载（脚本幂等）
-                    view.evaluateJavascript(JS_BRIDGE_INIT, null)
-                },
-                onPageFinished = { view, _ ->
-                    // 标题栏显示教务页自己的标题（选学期/课表页一眼可辨）
-                    view.evaluateJavascript("document.title") { raw ->
-                        val title = raw?.trim('"')?.replace("\\\"", "\"")?.trim().orEmpty()
-                        if (title.isNotBlank() && title != "null") pageTitle = title
-                    }
-                    if (pendingInject) {
-                        pendingInject = false
-                        // 等页面脚本（jQuery 等）就绪后自动重新注入
-                        view.postDelayed({ injectAdapter() }, 600)
-                    }
-                },
-                onHistoryChanged = { view, _ -> view.evaluateJavascript(JS_BRIDGE_INIT, null) },
-                onProgress = { progress = it },
-                onWebView = { webViewRef = it },
-                onDefaultUserAgent = { defaultUserAgent = it },
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+        androidx.compose.animation.AnimatedVisibility(
+            visible = progress < 100,
+            enter = androidx.compose.animation.expandVertically(AppMotion.spatial()) +
+                androidx.compose.animation.fadeIn(AppMotion.effects()),
+            exit = androidx.compose.animation.shrinkVertically(AppMotion.spatialFast()) +
+                androidx.compose.animation.fadeOut(AppMotion.effectsFast()),
+        ) {
+            val animatedProgress by androidx.compose.animation.core.animateFloatAsState(
+                targetValue = progress / 100f,
+                animationSpec = AppMotion.effects(),
+                label = "webProgress",
             )
+            LinearProgressIndicator(
+                progress = { animatedProgress },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        JwxtWebView(
+            bridgeName = "_shiguangNativeBridge",
+            bridge = shiguangBridge,
+            startUrl = adapter.importUrl.takeIf { it.isNotBlank() },
+            desktopMode = desktopMode,
+            onPageStarted = { view, url ->
+                // 正式包不打印页面地址：教务 URL 常带会话参数
+                if (BuildConfig.DEBUG) android.util.Log.i("WebImport", "页面加载: $url")
+                val real = url.takeIf { it.isNotBlank() && it != "about:blank" }
+                if (real != null) {
+                    currentUrl = real
+                    // 正在编辑时不覆盖用户输入，否则打字会被导航事件打断
+                    if (!isEditingUrl) urlInput = real
+                }
+                // 每次导航都确保桥已挂载（脚本幂等）
+                view.evaluateJavascript(JS_BRIDGE_INIT, null)
+            },
+            onPageFinished = { view, _ ->
+                // 标题栏显示教务页自己的标题（选学期/课表页一眼可辨）
+                view.evaluateJavascript("document.title") { raw ->
+                    val title = raw?.trim('"')?.replace("\\\"", "\"")?.trim().orEmpty()
+                    if (title.isNotBlank() && title != "null") pageTitle = title
+                }
+            },
+            onHistoryChanged = { view, _ -> view.evaluateJavascript(JS_BRIDGE_INIT, null) },
+            onProgress = { progress = it },
+            onWebView = { webViewRef = it },
+            onDefaultUserAgent = { defaultUserAgent = it },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        )
         Row(
             Modifier
                 .fillMaxWidth()
@@ -377,12 +408,9 @@ fun ImportWebViewScreen(
                 modifier = Modifier.weight(1f),
             )
             StickerButton(
-                text = importTableId?.let { id ->
-                    "执行导入 → ${timetables.firstOrNull { it.timetable.id == id }?.timetable?.name ?: "已选课表"}"
-                } ?: "选择课表并导入",
-                onClick = {
-                    if (importTableId == null) showTablePicker = true else injectAdapter()
-                },
+                text = "执行导入",
+                onClick = { injectAdapter() },
+                enabled = pendingResult == null,
                 modifier = Modifier.weight(2f),
             )
         }
@@ -406,22 +434,23 @@ fun ImportWebViewScreen(
         )
     }
 
-    // ---- 目标课表选择弹窗 ----
-    if (showTablePicker) {
-        TablePickerDialog(
+    // ---- 导入成功后：选择保存到新课表 / 已有课表 ----
+    val result = pendingResult
+    if (result != null) {
+        SaveImportDialog(
+            result = result,
             timetables = timetables,
-            currentId = importTableId,
-            defaultStartMillis = defaultStartMillis,
-            defaultTotalWeeks = defaultTotalWeeks,
-            onPick = { id ->
-                android.util.Log.i("TimetableCreate", "onPick id=$id → 关闭弹窗并注入适配器")
-                importTableId = id
-                showTablePicker = false
-                injectAdapter()
-            },
-            onDismiss = { showTablePicker = false },
-            onCreated = { _, name ->
-                SystemPrompt.toast(context, "已新建《$name》，正在导入课程…")
+            initialName = suggestedTimetableName?.takeIf { it.isNotBlank() } ?: "${school.name}课表",
+            saving = savingImport,
+            error = saveError,
+            onSaveNew = { name -> saveToNewTimetable(name) },
+            onOverwrite = { id -> saveToExistingTimetable(id) },
+            onDismiss = {
+                if (!savingImport) {
+                    pendingResult = null
+                    saveError = null
+                    SystemPrompt.toast(context, "已放弃保存，可重新执行导入")
+                }
             },
         )
     }
@@ -476,163 +505,122 @@ fun ImportWebViewScreen(
 }
 
 /**
- * 目标课表选择弹窗：现有课表 / 新建空白课表 两个模式用 FilterChip 切换。
- *
- * 早期实现把「新建空白课表」做成可滚动列表末尾的一行可点文本，既没有选中态也没有任何
- * 反馈，点击后与未点击在界面上完全一样——已有课表时表现为"点了没反应"。
- * 现在改为显式模式切换，并补齐：新课表设为活动课表、创建成功提示、创建失败原因回显。
+ * 导入成功后的保存目标选择弹窗：新建课表（可预填名称）/ 覆盖已有课表。
+ * 用户确认后由父组件统一落库并返回课表页。
  */
 @Composable
-private fun TablePickerDialog(
+private fun SaveImportDialog(
+    result: WebImportResult,
     timetables: List<TimetableInfo>,
-    currentId: Long?,
-    defaultStartMillis: Long,
-    defaultTotalWeeks: Int,
-    onPick: (Long) -> Unit,
+    initialName: String,
+    saving: Boolean,
+    error: String?,
+    onSaveNew: (String) -> Unit,
+    onOverwrite: (Long) -> Unit,
     onDismiss: () -> Unit,
-    /** 新建课表成功后的提示出口（由宿主用 Snackbar 呈现，弹窗自身不带宿主）。 */
-    onCreated: (Long, String) -> Unit = { _, _ -> },
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val settingsRepo = remember { SettingsRepository.getInstance(context) }
-    val scheduleRepo = remember { ScheduleRepository.getInstance(context) }
-
-    // 默认落在「新建空白课表」：从教务导入的常见意图是导入到新课表，
-    // 覆盖已有课表会清空原课程，不做默认项。
-    var mode by remember { mutableStateOf(PickerMode.CREATE) }
-    var existingId by remember { mutableStateOf(currentId ?: timetables.firstOrNull()?.timetable?.id) }
-    var newName by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    val nameFocus = remember { FocusRequester() }
-    val keyboard = LocalSoftwareKeyboardController.current
-
-    // 进入「新建」模式即聚焦名称输入框并弹键盘：否则用户看不出"要先填名字"，
-    // 直接点确认只会得到一句不起眼的错误提示，表现为"点了没反应"。
-    LaunchedEffect(mode) {
-        if (mode == PickerMode.CREATE && !busy) {
-            nameFocus.requestFocus()
-            keyboard?.show()
-        }
+    var mode by remember { mutableStateOf(PickerMode.NEW) }
+    var newName by remember(initialName) { mutableStateOf(initialName) }
+    var existingId by remember { mutableStateOf(timetables.firstOrNull()?.timetable?.id) }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    LaunchedEffect(timetables) {
+        if (existingId == null) existingId = timetables.firstOrNull()?.timetable?.id
     }
+    val canConfirm = !saving && when (mode) {
+        PickerMode.NEW -> newName.trim().isNotEmpty()
+        PickerMode.EXISTING -> existingId != null
+    }
+    val skippedNote = if (result.report.skipped > 0) "（跳过 ${result.report.skipped} 条无效数据）" else ""
 
     StickerDialog(
-        onDismissRequest = { if (!busy) onDismiss() },
-        title = "选择目标课表",
+        onDismissRequest = { if (!saving) onDismiss() },
+        title = "导入成功",
         confirmText = when {
-            busy -> "创建中…"
-            mode == PickerMode.CREATE -> "创建并导入"
-            else -> "确定"
+            saving -> "保存中…"
+            mode == PickerMode.NEW -> "创建并保存"
+            else -> "覆盖保存"
         },
-        dismissText = "取消",
-        confirmEnabled = !busy,
-        dismissEnabled = !busy,
+        dismissText = "放弃",
+        confirmEnabled = canConfirm,
+        dismissEnabled = !saving,
+        danger = mode == PickerMode.EXISTING,
         onConfirm = {
-            android.util.Log.i(
-                "TimetableCreate",
-                "确认点击 mode=$mode name='${newName.trim()}' busy=$busy timetables=${timetables.size}",
-            )
             when (mode) {
-                PickerMode.EXISTING -> existingId?.let(onPick) ?: run { error = "请选择一个课表" }
-
-                PickerMode.CREATE -> {
-                    val name = newName.trim()
-                    if (name.isEmpty()) {
-                        // 不能只写一句提示就返回：焦点要落回输入框、键盘要弹出来，
-                        // 否则用户看到的就是"点了一下，什么都没发生"
-                        error = "请先输入新课表名称"
-                        nameFocus.requestFocus()
-                        keyboard?.show()
-                    } else {
-                        busy = true
-                        error = null
-                        scope.launch {
-                            val result = runCatching {
-                                // 与其他写库路径一致：Room 操作用 IO 派发
-                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                    scheduleRepo.createTimetable(name, defaultStartMillis, defaultTotalWeeks)
-                                }
-                            }
-                            busy = false
-                            result.onSuccess { id ->
-                                android.util.Log.i("TimetableCreate", "新建课表成功 id=$id name=$name")
-                                // 新建的课表设为活动课表，否则用户看不到任何变化（表现为"没反应"）
-                                runCatching { settingsRepo.setActiveTimetable(id) }
-                                    .onFailure { android.util.Log.w("TimetableCreate", "设为活动课表失败", it) }
-                                AppRefresh.onDataChanged(context)
-                                onCreated(id, name)
-                                onPick(id)
-                            }.onFailure { e ->
-                                android.util.Log.w("TimetableCreate", "新建课表失败", e)
-                                error = "创建失败：${e.message ?: "未知错误"}"
-                            }
-                        }
-                    }
-                }
+                PickerMode.NEW -> if (newName.trim().isNotEmpty()) onSaveNew(newName.trim())
+                PickerMode.EXISTING -> existingId?.let(onOverwrite)
             }
         },
+        onDismiss = onDismiss,
         content = {
-            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                "已解析 ${result.report.imported} 门课程$skippedNote，请选择保存到哪张课表",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 StickerChip(
-                    label = "新建空白课表",
-                    selected = mode == PickerMode.CREATE,
-                    onClick = { mode = PickerMode.CREATE; error = null },
+                    label = "新建课表",
+                    selected = mode == PickerMode.NEW,
+                    onClick = { mode = PickerMode.NEW },
+                    enabled = !saving,
                 )
                 StickerChip(
                     label = "已有课表",
                     selected = mode == PickerMode.EXISTING,
-                    onClick = { mode = PickerMode.EXISTING; error = null },
+                    onClick = { mode = PickerMode.EXISTING },
+                    enabled = !saving,
                 )
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
 
             when (mode) {
-                PickerMode.CREATE -> {
+                PickerMode.NEW -> {
                     StickerTextField(
                         value = newName,
-                        onValueChange = { newName = it; error = null },
+                        onValueChange = { newName = it },
                         placeholder = "新课表名称（如：2026 春 个人课表）",
-                        isError = error != null,
-                        enabled = !busy,
+                        enabled = !saving,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { keyboard?.hide() }),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(nameFocus),
+                        keyboardActions = KeyboardActions(onDone = { keyboardController?.hide() }),
+                        modifier = Modifier.fillMaxWidth(),
                     )
                     Text(
-                        error ?: "填好名称后点下方「创建并导入」",
+                        "导入的课程、作息与配置会写入这张新课表，并设为当前课表",
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (error != null) MaterialTheme.colorScheme.error
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp),
                     )
                 }
 
                 PickerMode.EXISTING -> {
                     if (timetables.isEmpty()) {
                         Text(
-                            "还没有已建课表，请切到「新建空白课表」",
+                            "还没有已建课表，请切到「新建课表」",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     } else {
-                        Column(Modifier.verticalScroll(rememberScrollState()).heightIn(max = 260.dp)) {
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                                .heightIn(max = 220.dp),
+                        ) {
                             timetables.forEach { info ->
                                 val selected = existingId == info.timetable.id
                                 Row(
                                     Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(10.dp))
-                                        .clickable(enabled = !busy) { existingId = info.timetable.id }
+                                        .clickable(enabled = !saving) { existingId = info.timetable.id }
                                         .padding(vertical = 8.dp, horizontal = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     RadioButton(
                                         selected = selected,
                                         onClick = { existingId = info.timetable.id },
-                                        enabled = !busy,
+                                        enabled = !saving,
                                     )
                                     Column(Modifier.weight(1f)) {
                                         Text(
@@ -650,24 +638,25 @@ private fun TablePickerDialog(
                             }
                         }
                         Text(
-                            "导入会覆盖所选课表的原有课程（整表替换），不可恢复",
+                            "保存会覆盖所选课表的原有课程、作息与配置，不可恢复",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(top = 4.dp),
-                        )
-                    }
-                    error?.let {
-                        Text(
-                            it,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(top = 6.dp),
                         )
                     }
                 }
+            }
+            error?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
             }
         },
     )
 }
 
-/** 目标课表选择模式。 */
-private enum class PickerMode { CREATE, EXISTING }
+/** 保存目标模式。 */
+private enum class PickerMode { NEW, EXISTING }

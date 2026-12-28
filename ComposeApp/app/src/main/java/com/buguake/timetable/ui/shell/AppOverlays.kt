@@ -271,7 +271,7 @@ internal fun WebImportOverlay(
 ) {
     val close = {
         state.closeOverlay()
-        uiState.presetImportTableId = 0L
+        uiState.importSuggestedName = ""
     }
     OverlayPage(
         visible = state.overlay == ShellOverlay.WebImport,
@@ -281,7 +281,7 @@ internal fun WebImportOverlay(
             timetables = timetables,
             defaultStartMillis = defaultStartMillis,
             defaultTotalWeeks = defaultTotalWeeks,
-            presetImportTableId = uiState.presetImportTableId.takeIf { it != 0L },
+            suggestedTimetableName = uiState.importSuggestedName.takeIf { it.isNotBlank() },
             onClose = close,
         )
     }

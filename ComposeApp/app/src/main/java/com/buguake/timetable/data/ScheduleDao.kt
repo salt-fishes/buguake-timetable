@@ -162,6 +162,29 @@ interface ScheduleDao {
         }
     }
 
+    /**
+     * 适配脚本导入落库（单事务）：更新学期/作息配置、整表替换课程与条目、按需替换组合作息。
+     * [timetable] 为 null 表示配置无变化；[comboRules] 为 null 表示不改动组合作息，空列表表示清空。
+     */
+    @Transaction
+    suspend fun applyTimetableImport(
+        timetable: TimetableEntity?,
+        timetableId: Long,
+        items: List<Pair<CourseEntity, List<ScheduleEntryEntity>>>,
+        comboRules: List<ComboScheduleRuleEntity>?,
+    ) {
+        if (timetable != null) updateTimetable(timetable)
+        clearTimetableCourses(timetableId)
+        for ((course, entries) in items) {
+            val id = insertCourse(course.copy(timetableId = timetableId))
+            insertEntries(entries.map { it.copy(courseId = id) })
+        }
+        if (comboRules != null) {
+            deleteComboRules(timetableId)
+            if (comboRules.isNotEmpty()) insertComboRules(comboRules)
+        }
+    }
+
     /** 复制课表课程：courseId 重映射、周次重置为整学期。 */
     @Transaction
     suspend fun copyCourses(

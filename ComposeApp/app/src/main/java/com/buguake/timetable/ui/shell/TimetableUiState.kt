@@ -27,7 +27,7 @@ internal class TimetableUiState(
     initialShowAddCourse: Boolean = false,
     initialShowMoveCourse: Boolean = false,
     initialShowNewTimetableDialog: Boolean = false,
-    initialPresetImportTableId: Long = 0L,
+    initialImportSuggestedName: String = "",
     initialAddCoursePrefill: Pair<Int, Int>? = null,
 ) {
     var selectedEntry by mutableStateOf<EntryWithCourse?>(null)
@@ -37,7 +37,8 @@ internal class TimetableUiState(
     var showMoveCourse by mutableStateOf(initialShowMoveCourse)
     var pendingMove by mutableStateOf<MoveReq?>(null)
     var showNewTimetableDialog by mutableStateOf(initialShowNewTimetableDialog)
-    var presetImportTableId by mutableStateOf(initialPresetImportTableId)
+    /** 「新建课表 → 从教务网站导入」传入的预填名称；导入成功后再决定新建/覆盖。 */
+    var importSuggestedName by mutableStateOf(initialImportSuggestedName)
 
     /** 打开新增课程弹层：先收起详情/编辑弹层，避免两个面板叠放；可预填网格落点。 */
     fun openAddCourse(day: Int? = null, section: Int? = null) {
@@ -65,7 +66,7 @@ internal class TimetableUiState(
                     it.showAddCourse,
                     it.showMoveCourse,
                     it.showNewTimetableDialog,
-                    it.presetImportTableId,
+                    it.importSuggestedName,
                     it.addCoursePrefill?.first ?: 0,
                     it.addCoursePrefill?.second ?: 0,
                 )
@@ -77,7 +78,7 @@ internal class TimetableUiState(
                     initialShowAddCourse = v[0] as Boolean,
                     initialShowMoveCourse = v[1] as Boolean,
                     initialShowNewTimetableDialog = v[2] as Boolean,
-                    initialPresetImportTableId = v[3] as Long,
+                    initialImportSuggestedName = v[3] as String,
                     initialAddCoursePrefill = if (day > 0) day to section else null,
                 )
             },

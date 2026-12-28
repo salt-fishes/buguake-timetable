@@ -1,5 +1,6 @@
 package com.buguake.timetable.data
 
+import com.buguake.timetable.schedule.ParsedSchedule
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -56,6 +57,27 @@ object ComboScheduleResolver {
         }
     }
 }
+
+/** 适配脚本导入的课表配置（字段对齐拾光 CourseConfigJsonModel）。 */
+data class ImportedCourseConfig(
+    val semesterStartDate: LocalDate?,
+    val semesterTotalWeeks: Int = 20,
+    val defaultClassDuration: Int = 45,
+    val defaultBreakDuration: Int = 10,
+    val firstDayOfWeek: Int = 1,
+)
+
+/**
+ * 一次适配脚本导入的完整结果（脚本执行期间只在内存暂存，用户选择目标课表后统一落库）。
+ * [timeSlots] / [config] / [comboRules] 为 null 表示脚本未提供；[comboRules] 为空列表表示明确导入空方案。
+ */
+data class ImportedTimetable(
+    val schedule: ParsedSchedule,
+    val timeSlots: List<SectionTime>? = null,
+    val config: ImportedCourseConfig? = null,
+    val comboName: String = "",
+    val comboRules: List<ComboScheduleRule>? = null,
+)
 
 /** 用户设置（全局显示项 + 活动课表派生的学期信息）。 */
 data class ScheduleSettings(

@@ -108,28 +108,11 @@ internal fun TimetableSheetsHost(
         }
     }
 
-    // 新建课表 → 从教务网站导入：先建表并设为活动，再进导入流程（不再让用户选一次目标）
+    // 新建课表 → 从教务网站导入：不预先建空表；把名称带入导入流程，导入成功后默认新建该课表
     val startWebImportWithNewTimetable: (String) -> Unit = { name ->
         uiState.showNewTimetableDialog = false
-        scope.launch {
-            val result = runCatching {
-                withContext(Dispatchers.IO) {
-                    scheduleRepo.createTimetable(
-                        name.ifBlank { "新课表" },
-                        settings.semesterStart,
-                        settings.totalWeeks,
-                    )
-                }
-            }
-            result.onSuccess { id ->
-                settingsRepo.setActiveTimetable(id)
-                AppRefresh.onDataChanged(context)
-                uiState.presetImportTableId = id
-                onOpenWebImport()
-            }.onFailure { e ->
-                showSnackbar("创建失败：${e.message ?: "未知错误"}")
-            }
-        }
+        uiState.importSuggestedName = name.trim()
+        onOpenWebImport()
     }
 
     if (uiState.showNewTimetableDialog) {

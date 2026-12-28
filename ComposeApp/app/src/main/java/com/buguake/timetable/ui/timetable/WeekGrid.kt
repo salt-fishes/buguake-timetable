@@ -478,11 +478,14 @@ private fun DayColumn(
             }
         }
 
-        // 当前时间指示线（仅今日列）
+        // 当前时间指示（仅今日列）：贴在正在上课的课程卡片右侧
         if (isToday) {
             NowIndicator(
                 sectionTimes = sectionTimes,
                 maxSection = maxSection,
+                week = week,
+                clusters = clusters,
+                colWidth = colWidth,
                 modifier = Modifier.align(Alignment.TopStart),
             )
         }
@@ -735,11 +738,19 @@ private fun condensedLocation(e: EntryWithCourse): String {
     return listOf(buildingPart, e.room).filter { it.isNotBlank() }.joinToString("")
 }
 
-/** 当前时间红线（今日列）：每分钟自动更新，位置平滑游走。 */
+/**
+ * 当前时间指示（今日列）：每分钟自动更新，位置平滑游走。
+ *
+ * 几何：向左指的三角形（◀），左顶点（顶角）恰好点在正在上课的课程卡片右边缘上，
+ * 三角形主体向右伸出卡片外侧；不在上课时退化为贴在今日列右边界，仍以顶角接触边界。
+ */
 @Composable
 private fun NowIndicator(
     sectionTimes: List<SectionTime>,
     maxSection: Int,
+    week: Int,
+    clusters: List<List<Pair<EntryWithCourse, Int>>>,
+    colWidth: androidx.compose.ui.unit.Dp,
     modifier: Modifier = Modifier,
 ) {
     val now = com.buguake.timetable.ui.theme.rememberNowMinute()
@@ -772,25 +783,47 @@ private fun NowIndicator(
         label = "nowIndicatorY",
     )
     val y = (animatedRatio * ROW_HEIGHT.value).dp
+
+    // 找到此刻正在上的课（本周条目），取最右侧槽位的卡片右边缘作为顶角锚点；
+    // 课程卡片视觉右边缘 = cellW * (slot + 1) - 4dp（与 CourseBlock 的 2dp 外边距 + 2dp 内边距一致）
+    val active = clusters.asSequence()
+        .flatten()
+        .filter { (entry, _) ->
+            if (!entry.isInWeek(week)) return@filter false
+            val range = entry.minutesOfDay(sectionTimes) ?: return@filter false
+            nowMinutes >= range.first && nowMinutes < range.second
+        }
+        .maxByOrNull { it.second }
+    val anchorX = if (active != null) {
+        val (entry, slot) = active
+        val cluster = clusters.firstOrNull { c -> c.any { it.first.entryId == entry.entryId } }
+        val slotCount = (cluster?.maxOfOrNull { it.second } ?: slot) + 1
+        val cellW = colWidth / slotCount
+        cellW * (slot + 1) - 4.dp
+    } else {
+        // 课间 / 无课时：顶角贴在今日列右边界
+        colWidth
+    }
+
     // 用今日 accent（红）与表头的今日高亮同色，避免被当成杂线
     val lineColor = MaterialTheme.colorScheme.error
-    val triangleHalf = 7.dp
-    // 当前时间标识：右侧朝右三角形（替代原先横贯今日列的红色横线）
-    Box(
+    val triangleHalf = 6.dp
+    val triangleWidth = 7.dp
+    Canvas(
         modifier
-            .fillMaxWidth()
-            .offset(y = (y - triangleHalf).coerceAtLeast(0.dp))
-            .height(triangleHalf * 2),
-        contentAlignment = Alignment.CenterEnd,
+            .offset(
+                x = anchorX,
+                y = (y - triangleHalf).coerceAtLeast(0.dp),
+            )
+            .size(width = triangleWidth, height = triangleHalf * 2),
     ) {
-        Canvas(Modifier.size(width = 9.dp, height = 14.dp)) {
-            val triangle = Path().apply {
-                moveTo(0f, 0f)
-                lineTo(size.width, size.height / 2f)
-                lineTo(0f, size.height)
-                close()
-            }
-            drawPath(triangle, color = lineColor)
+        // 左顶点 (0, h/2) 为顶角，主体向右展开
+        val triangle = Path().apply {
+            moveTo(0f, size.height / 2f)
+            lineTo(size.width, 0f)
+            lineTo(size.width, size.height)
+            close()
         }
+        drawPath(triangle, color = lineColor)
     }
 }

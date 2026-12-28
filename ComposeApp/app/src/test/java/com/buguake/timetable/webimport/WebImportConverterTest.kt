@@ -32,7 +32,7 @@ class WebImportConverterTest {
            "startSection":3,"endSection":4,"weeks":[1,2,3,4]}
         ]
         """.trimIndent()
-        val (parsed, report) = WebImportConverter.convertCourses(json, sectionTimes).getOrThrow()
+        val (parsed, report) = WebImportConverter.convertCourses(json).getOrThrow()
 
         assertEquals(2, report.imported)
         assertEquals(0, report.skipped)
@@ -47,19 +47,34 @@ class WebImportConverterTest {
     }
 
     @Test
-    fun `自定义时间课次 - 映射重叠节次并保留真实时间`() {
+    fun `自定义时间课次 - 保留真实时间且不预映射节次`() {
         val json = """
         [{"name":"晨间实验","teacher":"","position":"","day":2,
           "weeks":[1],"isCustomTime":true,"customStartTime":"08:10","customEndTime":"10:20",
           "remark":"需预习"}]
         """.trimIndent()
-        val (parsed, _) = WebImportConverter.convertCourses(json, sectionTimes).getOrThrow()
+        val (parsed, _) = WebImportConverter.convertCourses(json).getOrThrow()
         val e = parsed.entries.single()
-        assertEquals(1, e.startSection)
-        assertEquals(3, e.endSection)
+        // 节次落位由 EntryWithCourse 按当前作息动态映射，转换层不写死
+        assertNull(e.startSection)
+        assertNull(e.endSection)
         assertTrue(e.isCustomTime)
         assertEquals("08:10", e.customStartTime)
-        assertEquals("需预习", parsed.courses.single().remark)
+        assertEquals("10:20", e.customEndTime)
+        // 对齐拾光：导入时清空应用内部字段 remark
+        assertEquals("", parsed.courses.single().remark)
+    }
+
+    @Test
+    fun `自定义时间非法 - 整次导入失败`() {
+        val json = """
+        [
+          {"name":"坏时间","teacher":"","position":"","day":1,
+           "weeks":[1],"isCustomTime":true,"customStartTime":"8点","customEndTime":"09:00"},
+          {"name":"好课","teacher":"","position":"","day":1,"startSection":1,"endSection":1,"weeks":[1]}
+        ]
+        """.trimIndent()
+        assertTrue(WebImportConverter.convertCourses(json).isFailure)
     }
 
     @Test
@@ -68,7 +83,7 @@ class WebImportConverterTest {
         [{"name":"晨训","teacher":"","position":"","day":1,
           "weeks":[1],"isCustomTime":true,"customStartTime":"06:00","customEndTime":"06:50"}]
         """.trimIndent()
-        val (parsed, _) = WebImportConverter.convertCourses(json, sectionTimes).getOrThrow()
+        val (parsed, _) = WebImportConverter.convertCourses(json).getOrThrow()
         val e = parsed.entries.single()
         assertNull(e.startSection)
         assertNull(e.endSection)
@@ -81,12 +96,11 @@ class WebImportConverterTest {
         [
           {"name":"","teacher":"","position":"","day":1,"startSection":1,"weeks":[1]},
           {"name":"坏星期","teacher":"","position":"","day":9,"startSection":1,"weeks":[1]},
-          {"name":"坏时间","teacher":"","position":"","day":1,
-           "weeks":[1],"isCustomTime":true,"customStartTime":"8点","customEndTime":"09:00"},
+          {"name":"缺节次","teacher":"","position":"","day":1,"weeks":[1]},
           {"name":"好课","teacher":"","position":"","day":1,"startSection":1,"endSection":1,"weeks":[1]}
         ]
         """.trimIndent()
-        val (parsed, report) = WebImportConverter.convertCourses(json, sectionTimes).getOrThrow()
+        val (parsed, report) = WebImportConverter.convertCourses(json).getOrThrow()
         assertEquals(4, report.totalReceived)
         assertEquals(1, report.imported)
         assertEquals(3, report.skipped)
@@ -95,16 +109,16 @@ class WebImportConverterTest {
 
     @Test
     fun `空课程数组 - 报错而非空课表`() {
-        val result = WebImportConverter.convertCourses("[]", sectionTimes)
+        val result = WebImportConverter.convertCourses("[]")
         assertTrue(result.isFailure)
     }
 
     @Test
-    fun `备注超长截断到 300 字`() {
+    fun `应用内部字段 - 导入时清空 remark 与 color`() {
         val json = """[{"name":"课","teacher":"","position":"","day":1,"startSection":1,
-            "endSection":1,"weeks":[1],"remark":"${"甲".repeat(400)}"}]"""
-        val (parsed, _) = WebImportConverter.convertCourses(json, sectionTimes).getOrThrow()
-        assertEquals(300, parsed.courses.single().remark.length)
+            "endSection":1,"weeks":[1],"remark":"${"甲".repeat(400)}","color":"#FF0000"}]"""
+        val (parsed, _) = WebImportConverter.convertCourses(json).getOrThrow()
+        assertEquals("", parsed.courses.single().remark)
     }
 
     // ---- parseCourseConfig ----
@@ -136,20 +150,13 @@ class WebImportConverterTest {
     // ---- parseTimeSlots ----
 
     @Test
-    fun `节次表 - 有效行解析并按节次排序`() {
-        val slots = WebImportConverter.parseTimeSlots(
-            """[{"number":2,"startTime":"08:55","endTime":"09:40"},
-               {"number":1,"startTime":"08:00","endTime":"08:45"},
-               {"number":0,"startTime":"x","endTime":"y"}]"""
-        ).getOrThrow()
-        assertEquals(2, slots.size)
-        assertEquals(1, slots[0].section)
-        assertEquals(LocalTime.of(8, 55), slots[1].start)
+    fun `节次表 - 全部无效报错`() {
+        assertTrue(WebImportConverter.parseTimeSlots("""[{"foo":1}]""").isFailure)
     }
 
     @Test
-    fun `节次表 - 全部无效报错`() {
-        assertTrue(WebImportConverter.parseTimeSlots("""[{"foo":1}]""").isFailure)
+    fun `节次表 - 空数组合法且保留原作息`() {
+        assertTrue(WebImportConverter.parseTimeSlots("[]").getOrThrow().isEmpty())
     }
 
     @Test
@@ -171,9 +178,57 @@ class WebImportConverterTest {
           {"name":"大学物理","teacher":"","position":"","day":2,"startSection":1,"endSection":2,"weeks":[1],"credit":3.5}
         ]
         """.trimIndent()
-        val (parsed, _) = WebImportConverter.convertCourses(json, sectionTimes).getOrThrow()
+        val (parsed, _) = WebImportConverter.convertCourses(json).getOrThrow()
         assertEquals("4", parsed.courses.first { it.name == "高等数学" }.credit)
         assertEquals("3.5", parsed.courses.first { it.name == "大学物理" }.credit)
+    }
+
+    // ---- parseTimeSlots strictness ----
+
+    @Test
+    fun `节次表 - 有效行解析并按节次排序`() {
+        val slots = WebImportConverter.parseTimeSlots(
+            """[{"number":2,"startTime":"08:55","endTime":"09:40"},
+               {"number":1,"startTime":"08:00","endTime":"08:45"}]"""
+        ).getOrThrow()
+        assertEquals(2, slots.size)
+        assertEquals(1, slots[0].section)
+        assertEquals(LocalTime.of(8, 55), slots[1].start)
+    }
+
+    @Test
+    fun `节次表 - 编号不连续或非从1开始报错`() {
+        assertTrue(
+            WebImportConverter.parseTimeSlots(
+                """[{"number":2,"startTime":"08:55","endTime":"09:40"}]"""
+            ).isFailure
+        )
+        assertTrue(
+            WebImportConverter.parseTimeSlots(
+                """[{"number":1,"startTime":"08:00","endTime":"08:45"},
+                   {"number":3,"startTime":"10:00","endTime":"10:45"}]"""
+            ).isFailure
+        )
+    }
+
+    @Test
+    fun `节次表 - 时间格式错误或重叠报错`() {
+        assertTrue(
+            WebImportConverter.parseTimeSlots(
+                """[{"number":1,"startTime":"8:00","endTime":"08:45"}]"""
+            ).isFailure
+        )
+        assertTrue(
+            WebImportConverter.parseTimeSlots(
+                """[{"number":1,"startTime":"08:30","endTime":"08:20"}]"""
+            ).isFailure
+        )
+        assertTrue(
+            WebImportConverter.parseTimeSlots(
+                """[{"number":1,"startTime":"08:00","endTime":"08:50"},
+                   {"number":2,"startTime":"08:45","endTime":"09:30"}]"""
+            ).isFailure
+        )
     }
 
     // ---- parseComboSchedule ----

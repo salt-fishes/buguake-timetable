@@ -11,7 +11,7 @@ set -u
 
 export GIT_TERMINAL_PROMPT=0
 
-REPOS=("salt-fishes/shiguang_warehouse" "XingHeYuZhuan/shiguang_warehouse")
+REPOS=("salt-fishes/shiguang_warehouse" "ShiGuangSchedule/shiguang_warehouse")
 ROOT=/var/www/buguake/repo
 TMP=$(mktemp -d /tmp/buguake-repo.XXXXXX)
 trap 'rm -rf "$TMP"' EXIT

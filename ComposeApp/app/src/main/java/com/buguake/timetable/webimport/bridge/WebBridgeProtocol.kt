@@ -59,6 +59,7 @@ data class ShowSingleSelectionPayload(
 data class SaveCoursesPayload(val coursesJsonString: String)
 data class SaveConfigPayload(val configJsonString: String)
 data class SaveTimeSlotsPayload(val timeSlotsJsonString: String)
+data class SaveComboSchedulePayload(val comboScheduleJsonString: String)
 
 private inline fun <reified T> parse(jsonString: String?, map: (JSONObject) -> T): T? =
     jsonString?.let { s -> runCatching { map(JSONObject(s)) }.getOrNull() }
@@ -102,6 +103,9 @@ fun parseSaveConfig(payload: String?): SaveConfigPayload? =
 
 fun parseSaveTimeSlots(payload: String?): SaveTimeSlotsPayload? =
     parse(payload) { SaveTimeSlotsPayload(it.optString("timeSlotsJsonString", "")) }
+
+fun parseSaveComboSchedule(payload: String?): SaveComboSchedulePayload? =
+    parse(payload) { SaveComboSchedulePayload(it.optString("comboScheduleJsonString", "")) }
 
 /** 解析单选列表的 items JSON（字符串数组，宽松：非法项过滤）。 */
 fun parseSelectionItems(itemsJsonString: String): List<String> = runCatching {
@@ -235,6 +239,14 @@ val JS_BRIDGE_INIT = """
                 callbacks[id] = { resolve: resolve, reject: reject };
                 postMessageToNative('savePresetTimeSlots', { timeSlotsJsonString: timeSlotsJsonString }, id);
             });
+        },
+        saveComboSchedule: function(comboScheduleJsonString) {
+            return new Promise(function(resolve, reject) {
+                var id = 'cb_' + (++callbackCounter) + '_' + Date.now();
+                callbacks[id] = { resolve: resolve, reject: reject };
+                var comboJson = (typeof comboScheduleJsonString === 'string') ? comboScheduleJsonString : JSON.stringify(comboScheduleJsonString || {});
+                postMessageToNative('saveComboSchedule', { comboScheduleJsonString: comboJson }, id);
+            });
         }
     };
 
@@ -257,3 +269,44 @@ val JS_BRIDGE_INIT = """
     window.AndroidBridge = shiguangBridge;
 })();
 """.trimIndent()
+
+/**
+ * 包装适配脚本：IIFE 隔离 + 异常捕获 + showPrompt 校验函数兼容
+ * （对齐拾光 shiguangschedule `wrapAdapterScript`，Apache License 2.0）。
+ *
+ * 适配脚本在 IIFE 内执行，因此脚本内声明的 `function validateName(...)`
+ * 默认不是全局函数；这里在调用 showPrompt 前于同一作用域 eval 校验器并挂到
+ * window，使 Native 侧按函数名调用校验器仍可工作。
+ */
+fun wrapAdapterScript(rawJsCode: String): String {
+    return """
+        (function() {
+            (function() {
+                var bridge = window.shiguangBridgePromise;
+                var orig = bridge && bridge.showPrompt;
+                if (typeof orig !== "function") return;
+
+                bridge.showPrompt = function(title, tip, def, validator) {
+                    if (typeof validator === "string" && /^[A-Za-z_${'$'}][\w${'$'}]*${'$'}/.test(validator)) {
+                        var fn = null;
+                        try { fn = eval(validator); }
+                        catch (e) { console.warn("[ShiguangBridge] validator '" + validator + "' not found", e); }
+
+                        if (typeof fn === "function") {
+                            window[validator] = fn;
+                        } else {
+                            try { window.shiguangBridge.showToast("校验器 '" + validator + "' 未找到或不是函数"); } catch (_) {}
+                        }
+                    }
+                    return orig.call(bridge, title, tip, def, validator);
+                };
+            })();
+            try {
+                $rawJsCode
+            } catch (e) {
+                window.shiguangBridge.showToast("适配脚本执行出错: " + e.message);
+                console.error("[ShiguangBridge] 适配脚本执行异常: ", e);
+            }
+        })();
+    """.trimIndent()
+}

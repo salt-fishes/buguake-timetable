@@ -8,9 +8,9 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [TimetableEntity::class, CourseEntity::class, ScheduleEntryEntity::class],
-    version = 6,
-    exportSchema = true
+    entities = [TimetableEntity::class, CourseEntity::class, ScheduleEntryEntity::class, ComboScheduleRuleEntity::class],
+    version = 7,
+    exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
 
@@ -73,6 +73,33 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * 6 → 7：组合作息（拾光 saveComboSchedule）——按日期范围切换公共作息。
+         */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `combo_schedule_rules` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `timetableId` INTEGER NOT NULL,
+                        `comboName` TEXT NOT NULL,
+                        `ruleName` TEXT NOT NULL,
+                        `startDate` TEXT NOT NULL,
+                        `endDate` TEXT NOT NULL,
+                        `defaultClassDuration` INTEGER NOT NULL DEFAULT 45,
+                        `defaultBreakDuration` INTEGER NOT NULL DEFAULT 10,
+                        `sectionTimesCsv` TEXT NOT NULL,
+                        `sortOrder` INTEGER NOT NULL,
+                        FOREIGN KEY(`timetableId`) REFERENCES `timetables`(`id`)
+                            ON UPDATE NO ACTION ON DELETE CASCADE)"""
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_combo_schedule_rules_timetableId` " +
+                        "ON `combo_schedule_rules` (`timetableId`)"
+                )
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase =
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -80,7 +107,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "composeapp.db"
                 )
-                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                     .build().also { INSTANCE = it }
             }
     }

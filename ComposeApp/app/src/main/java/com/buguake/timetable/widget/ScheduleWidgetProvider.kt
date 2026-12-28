@@ -10,8 +10,10 @@ import android.widget.RemoteViews
 import com.buguake.timetable.MainActivity
 import com.buguake.timetable.R
 import com.buguake.timetable.data.AppDatabase
+import com.buguake.timetable.data.ComboScheduleResolver
 import com.buguake.timetable.data.EntryWithCourse
 import com.buguake.timetable.data.SettingsRepository
+import com.buguake.timetable.data.toComboRule
 import com.buguake.timetable.data.TimetableEntity
 import com.buguake.timetable.data.TimeUtils
 import com.buguake.timetable.data.WEEKDAY_SHORT_NAMES
@@ -166,9 +168,12 @@ open class ScheduleWidgetProvider : AppWidgetProvider() {
                     startMillis = settings.semesterStart,
                     totalWeeks = settings.totalWeeks,
                 )
-            val sectionTimes = SettingsRepository.sectionTimesFor(
-                timetable.sectionTimesCsv, timetable.sectionsPerDay, settings.sectionTimes,
+            val rules = dao.getComboRules(timetableId).map { it.toComboRule() }
+            val baseTimes = SettingsRepository.sectionTimesFor(
+                timetable.sectionTimesCsv, timetable.sectionsPerDay,
+                settings.baseSectionTimes.ifEmpty { settings.sectionTimes },
             )
+            val sectionTimes = ComboScheduleResolver.effectiveSectionTimes(baseTimes, rules, date)
             val startDate = if (timetable.startMillis == 0L) null
             else java.time.Instant.ofEpochMilli(timetable.startMillis)
                 .atZone(java.time.ZoneId.systemDefault()).toLocalDate()

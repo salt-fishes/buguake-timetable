@@ -86,6 +86,8 @@ object CalendarExport {
         semesterStart: LocalDate?,
         opts: Options,
         now: LocalDateTime = LocalDateTime.now(ZoneOffset.UTC),
+        /** 组合作息：按事件日期取生效作息；为空则始终用 [sectionTimes]。 */
+        sectionTimesForDate: ((LocalDate) -> List<SectionTime>)? = null,
     ): String {
         val sb = StringBuilder()
         sb.append("BEGIN:VCALENDAR\r\n")
@@ -99,8 +101,6 @@ object CalendarExport {
         for (e in entries) {
             val startSection = e.startSection ?: 1
             val endSection = e.endSection ?: startSection
-            val startT = sectionTimes.firstOrNull { it.section == startSection } ?: continue
-            val endT = sectionTimes.firstOrNull { it.section == endSection } ?: startT
             val weeks = e.weeksCsv.split(',')
                 .mapNotNull { it.trim().toIntOrNull() }
                 .filter { it in 1..opts.totalWeeks }
@@ -110,6 +110,9 @@ object CalendarExport {
             for (week in weeks) {
                 val date = WeekCalculator.mondayOfWeek(start, week)
                     .plusDays((e.dayOfWeek - 1).toLong())
+                val times = sectionTimesForDate?.invoke(date) ?: sectionTimes
+                val startT = times.firstOrNull { it.section == startSection } ?: continue
+                val endT = times.firstOrNull { it.section == endSection } ?: startT
                 val uid = "jkb-${opts.timetableId}-${e.entryId}-w$week@jiankebiao"
                 appendEvent(sb, uid, dtstamp, date, startT, endT, e, opts)
             }

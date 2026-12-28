@@ -41,7 +41,7 @@ class RepoDescriptorTest {
     fun presetsOrderOfficialFirst() {
         // v1.6 起默认导入源 = 拾光官方上游（预置第一位），本项目镜像为备用源
         assertEquals(RepoDescriptor.OFFICIAL, RepoDescriptor.PRESETS.first())
-        assertEquals("XingHeYuZhuan_shiguang_warehouse", RepoDescriptor.OFFICIAL.id)
+        assertEquals("ShiGuangSchedule_shiguang_warehouse", RepoDescriptor.OFFICIAL.id)
         assertEquals("salt-fishes_shiguang_warehouse", RepoDescriptor.OURS.id)
     }
 
@@ -49,12 +49,12 @@ class RepoDescriptorTest {
     fun presetRepoFallsBackToSelfHostedMirrorBeforeRaw() {
         val urls = repoCandidateUrls(RepoDescriptor.OFFICIAL, "main", "resources/a/b.js")
         assertEquals(3, urls.size)
-        assertTrue(urls[0].startsWith("https://cdn.jsdelivr.net/gh/XingHeYuZhuan/shiguang_warehouse@main/"))
+        assertTrue(urls[0].startsWith("https://cdn.jsdelivr.net/gh/ShiGuangSchedule/shiguang_warehouse@main/"))
         assertEquals(
-            "https://schedule.saltfish.top/repo/XingHeYuZhuan/shiguang_warehouse/main/resources/a/b.js",
+            "https://schedule.saltfish.top/repo/ShiGuangSchedule/shiguang_warehouse/main/resources/a/b.js",
             urls[1],
         )
-        assertTrue(urls[2].startsWith("https://raw.githubusercontent.com/XingHeYuZhuan/shiguang_warehouse/main/"))
+        assertTrue(urls[2].startsWith("https://raw.githubusercontent.com/ShiGuangSchedule/shiguang_warehouse/main/"))
     }
 
     @Test

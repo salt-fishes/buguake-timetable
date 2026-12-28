@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -47,6 +48,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
@@ -772,18 +774,23 @@ private fun NowIndicator(
     val y = (animatedRatio * ROW_HEIGHT.value).dp
     // 用今日 accent（红）与表头的今日高亮同色，避免被当成杂线
     val lineColor = MaterialTheme.colorScheme.error
+    val triangleHalf = 7.dp
+    // 当前时间标识：右侧朝右三角形（替代原先横贯今日列的红色横线）
     Box(
         modifier
             .fillMaxWidth()
-            .offset(y = y)
-            .height(2.dp)
-            .background(lineColor)
+            .offset(y = (y - triangleHalf).coerceAtLeast(0.dp))
+            .height(triangleHalf * 2),
+        contentAlignment = Alignment.CenterEnd,
     ) {
-        Box(
-            Modifier
-                .size(8.dp)
-                .offset(x = (-4).dp)
-                .background(lineColor, CircleShape)
-        )
+        Canvas(Modifier.size(width = 9.dp, height = 14.dp)) {
+            val triangle = Path().apply {
+                moveTo(0f, 0f)
+                lineTo(size.width, size.height / 2f)
+                lineTo(0f, size.height)
+                close()
+            }
+            drawPath(triangle, color = lineColor)
+        }
     }
 }

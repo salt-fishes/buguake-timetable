@@ -78,9 +78,10 @@ object WebImportConverter {
 
             val teacher = o.optString("teacher", "").trim()
             val remark = o.optString("remark", "").trim()
+            val credit = parseCredit(o)
             if (name !in courses) {
                 courses[name] = ParsedCourse(
-                    name = name, type = "", credit = "",
+                    name = name, type = "", credit = credit,
                     teacher = teacher, campus = "", building = "", room = "",
                     classNo = "", composition = "",
                     remark = remark.take(300),
@@ -149,6 +150,115 @@ object WebImportConverter {
         }.distinctBy { it.section }.sortedBy { it.section }
         if (slots.isEmpty()) throw IOException("节次时间表为空或全部无效（需 number/startTime/endTime 字段）")
         slots
+    }
+
+    // ---- 组合作息（拾光 saveComboSchedule） ----
+
+    /** 桥 saveComboSchedule 的组合作息方案（按日期范围生效的公共作息列表）。 */
+    data class ComboSchedule(
+        val name: String,
+        val publicSchedules: List<ComboPublicSchedule>,
+    )
+
+    data class ComboPublicSchedule(
+        val name: String,
+        val startDate: LocalDate,
+        val endDate: LocalDate,
+        val defaultClassDuration: Int,
+        val defaultBreakDuration: Int,
+        val timeSlots: List<SectionTime>,
+    )
+
+    /**
+     * 解析 saveComboSchedule JSON，并按拾光语义与基础作息对齐：
+     * 草稿中给出的节次覆盖对应编号，未给出的用基础作息补齐，超出基础节数的丢弃。
+     * 对齐后的节次须从 1 连续编号、时间合法且不重叠。
+     */
+    fun parseComboSchedule(
+        comboJsonString: String,
+        baseSlots: List<SectionTime>,
+    ): Result<ComboSchedule> = runCatching {
+        val base = baseSlots.distinctBy { it.section }.sortedBy { it.section }
+        if (base.isEmpty()) throw IOException("组合作息缺少基础作息（需先导入基础时间段）")
+        val root = JSONObject(comboJsonString)
+        val comboName = root.optString("name", "").trim()
+        val arr = root.optJSONArray("publicSchedules") ?: JSONArray()
+        val schedules = ArrayList<ComboPublicSchedule>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: throw IOException("组合作息第 ${i + 1} 条不是对象")
+            val ruleName = o.optString("name", "").trim().ifBlank { "公共作息 ${i + 1}" }
+            val startDate = parseIsoDate(o.optString("startDate", "").trim(), "作息「$ruleName」startDate")
+            val endDate = parseIsoDate(o.optString("endDate", "").trim(), "作息「$ruleName」endDate")
+            if (startDate.isAfter(endDate)) {
+                throw IOException("作息「$ruleName」生效开始日期晚于结束日期")
+            }
+            // 草稿只记录基础作息里存在的节次：超出基础节数的自动丢弃
+            val baseNumbers = base.map { it.section }.toSet()
+            val draft = HashMap<Int, Pair<Int, Int>>()
+            val draftArr = o.optJSONArray("timeSlots") ?: JSONArray()
+            for (j in 0 until draftArr.length()) {
+                val so = draftArr.optJSONObject(j) ?: continue
+                val number = so.optInt("number", -1)
+                if (number <= 0 || number !in baseNumbers) continue
+                val startText = so.optString("startTime", "").trim()
+                val endText = so.optString("endTime", "").trim()
+                val sm = parseHm(startText)
+                    ?: throw IOException("作息「$ruleName」第 $number 节开始时间无效：$startText")
+                val em = parseHm(endText)
+                    ?: throw IOException("作息「$ruleName」第 $number 节结束时间无效：$endText")
+                draft[number] = sm to em
+            }
+            val aligned = base.map { b ->
+                val d = draft[b.section]
+                if (d == null) b else SectionTime(
+                    section = b.section,
+                    start = LocalTime.of(d.first / 60, d.first % 60),
+                    end = LocalTime.of(d.second / 60, d.second % 60),
+                )
+            }
+            validateAlignedSlots(aligned, ruleName)
+            val duration = o.optInt("defaultClassDuration", 45).let { if (it > 0) it else 45 }
+            val breakTime = o.optInt("defaultBreakDuration", 10).let { if (it >= 0) it else 10 }
+            schedules += ComboPublicSchedule(
+                name = ruleName,
+                startDate = startDate,
+                endDate = endDate,
+                defaultClassDuration = duration,
+                defaultBreakDuration = breakTime,
+                timeSlots = aligned,
+            )
+        }
+        ComboSchedule(comboName, schedules)
+    }
+
+    private fun parseIsoDate(text: String, label: String): LocalDate =
+        runCatching { LocalDate.parse(text) }.getOrElse {
+            throw IOException("$label 格式无效：$text（应为 yyyy-MM-dd）")
+        }
+
+    private fun validateAlignedSlots(slots: List<SectionTime>, ruleName: String) {
+        var prevEnd = -1
+        for ((index, slot) in slots.withIndex()) {
+            if (slot.section != index + 1) {
+                throw IOException("作息「$ruleName」节次须从 1 开始连续编号")
+            }
+            val start = slot.start.hour * 60 + slot.start.minute
+            val end = slot.end.hour * 60 + slot.end.minute
+            if (start >= end) {
+                throw IOException("作息「$ruleName」第 ${slot.section} 节开始时间必须早于结束时间")
+            }
+            if (prevEnd >= 0 && start < prevEnd) {
+                throw IOException("作息「$ruleName」第 ${slot.section} 节与前一节时间重叠")
+            }
+            prevEnd = end
+        }
+    }
+
+    private fun parseCredit(o: JSONObject): String {
+        if (!o.has("credit") || o.isNull("credit")) return ""
+        val value = o.optDouble("credit", Double.NaN)
+        if (!value.isFinite()) return o.optString("credit", "").trim()
+        return if (value == Math.rint(value)) value.toLong().toString() else value.toString()
     }
 
     /** "HH:mm" → 当日分钟；非法返回 null。 */

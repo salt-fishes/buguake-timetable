@@ -72,6 +72,34 @@ interface ScheduleDao {
     @Query("SELECT colorIndex FROM courses WHERE hidden = 0 AND timetableId = :timetableId")
     suspend fun usedColorIndices(timetableId: Long): List<Int>
 
+    // ---- 组合作息（按日期切换的公共作息） ----
+
+    @Query("SELECT * FROM combo_schedule_rules WHERE timetableId = :timetableId ORDER BY sortOrder, id")
+    fun observeComboRules(timetableId: Long): Flow<List<ComboScheduleRuleEntity>>
+
+    @Query("SELECT * FROM combo_schedule_rules WHERE timetableId = :timetableId ORDER BY sortOrder, id")
+    suspend fun getComboRules(timetableId: Long): List<ComboScheduleRuleEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertComboRules(rules: List<ComboScheduleRuleEntity>)
+
+    @Query("DELETE FROM combo_schedule_rules WHERE timetableId = :timetableId")
+    suspend fun deleteComboRules(timetableId: Long)
+
+    @Transaction
+    suspend fun replaceComboRules(timetableId: Long, rules: List<ComboScheduleRuleEntity>) {
+        deleteComboRules(timetableId)
+        if (rules.isNotEmpty()) insertComboRules(rules)
+    }
+
+    @Transaction
+    suspend fun copyComboRules(sourceTimetableId: Long, targetTimetableId: Long) {
+        val rules = getComboRules(sourceTimetableId)
+        if (rules.isNotEmpty()) {
+            insertComboRules(rules.map { it.copy(id = 0, timetableId = targetTimetableId) })
+        }
+    }
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertCourse(course: CourseEntity): Long
 

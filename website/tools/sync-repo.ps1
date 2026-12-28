@@ -12,7 +12,7 @@
 param(
     [string[]]$Repos = @(
         'salt-fishes/shiguang_warehouse',
-        'XingHeYuZhuan/shiguang_warehouse'
+        'ShiGuangSchedule/shiguang_warehouse'
     )
 )
 

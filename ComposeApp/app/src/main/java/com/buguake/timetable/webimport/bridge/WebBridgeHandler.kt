@@ -1,8 +1,10 @@
 package com.buguake.timetable.webimport.bridge
 
 import android.content.Context
+import com.buguake.timetable.data.ComboScheduleRuleEntity
 import com.buguake.timetable.data.ScheduleRepository
 import com.buguake.timetable.data.ScheduleSettings
+import com.buguake.timetable.data.SectionTime
 import com.buguake.timetable.data.SettingsRepository
 import com.buguake.timetable.data.TimetableEntity
 import com.buguake.timetable.data.AppRefresh
@@ -58,10 +60,30 @@ class WebBridgeHandler(
 ) {
     /** 当前导入目标课表 id（注入脚本前由用户选定；null = 未选择，保存动作报错）。 */
     @Volatile var importTableId: Long? = null
+        set(value) {
+            if (field != value) {
+                field = value
+                // 切换目标课表 = 新导入任务：清空基础作息/组合作息顺序状态
+                latestPresetTimeSlots = null
+                isComboScheduleImported = false
+            }
+        }
+
+    /** 本轮导入最近一次成功保存的基础作息（saveComboSchedule 的前置骨架）。 */
+    @Volatile private var latestPresetTimeSlots: List<SectionTime>? = null
+
+    /** 本轮导入是否已成功导入组合作息；成功后禁止再导入基础作息覆盖。 */
+    @Volatile private var isComboScheduleImported = false
 
     /** 缓存最近一次收到的课程数据（notifyTaskCompletion 时供界面汇总提示）。 */
     @Volatile var lastImportedCourseCount: Int = 0
         private set
+
+    /** 每次注入适配脚本前调用：重置本轮基础作息/组合作息顺序状态。 */
+    fun resetSessionState() {
+        latestPresetTimeSlots = null
+        isComboScheduleImported = false
+    }
 
     private val settings: ScheduleSettings? get() = settingsRepo.current
 
@@ -113,8 +135,13 @@ class WebBridgeHandler(
             "savePresetTimeSlots" -> parseSaveTimeSlots(message.payload)?.let {
                 savePresetTimeSlots(it.timeSlotsJsonString, callbackId)
             }
+            "saveComboSchedule" -> parseSaveComboSchedule(message.payload)?.let {
+                saveComboSchedule(it.comboScheduleJsonString, callbackId)
+            }
             "notifyTaskCompletion" -> {
                 importTableId = null
+                latestPresetTimeSlots = null
+                isComboScheduleImported = false
                 onTaskCompleted()
             }
         }
@@ -231,6 +258,12 @@ class WebBridgeHandler(
     }
 
     private fun savePresetTimeSlots(timeSlotsJsonString: String, callbackId: String?) {
+        if (isComboScheduleImported) {
+            val errorMsg = "顺序拦截：已导入作息方案，禁止再调用基础时间导入以防覆盖方案状态。"
+            toastMain("作息导入失败：适配脚本调用顺序非法。")
+            if (callbackId != null) rejectJsPromise(callbackId, errorMsg)
+            return
+        }
         scope.launch(Dispatchers.Default) {
             val tableId = importTableId
             if (tableId == null) {
@@ -248,10 +281,13 @@ class WebBridgeHandler(
                 scheduleRepo.updateTimetable(
                     tt.copy(sectionTimesCsv = csv, sectionsPerDay = slots.maxOf { it.section })
                 )
-                slots.size
+                // 重新导入基础作息时清掉旧课表的组合作息规则，避免旧规则继续覆盖新作息
+                scheduleRepo.clearComboRules(tableId)
+                slots.size to slots
             }
             withContext(Dispatchers.Main) {
-                result.onSuccess { n ->
+                result.onSuccess { (n, slots) ->
+                    latestPresetTimeSlots = slots
                     AppRefresh.onDataChanged(context)
                     showToast("节次时间表导入成功（$n 节）！")
                     if (callbackId != null) resolveJsPromise(callbackId, "true")
@@ -263,7 +299,61 @@ class WebBridgeHandler(
         }
     }
 
+    // ---- 组合作息（saveComboSchedule） ----
+
+    private fun saveComboSchedule(comboScheduleJsonString: String, callbackId: String?) {
+        val baseSlots = latestPresetTimeSlots
+        if (baseSlots.isNullOrEmpty()) {
+            val errorMsg = "顺序拦截：saveComboSchedule 必须在 savePresetTimeSlots 执行成功后调用！"
+            toastMain("作息方案导入失败：未找到前置的基础时间配置。")
+            if (callbackId != null) rejectJsPromise(callbackId, errorMsg)
+            return
+        }
+        scope.launch(Dispatchers.Default) {
+            val tableId = importTableId
+            if (tableId == null) {
+                withContext(Dispatchers.Main) {
+                    showToast("作息方案导入失败：未选择课表。")
+                    if (callbackId != null) rejectJsPromise(callbackId, "课表选择已取消。")
+                }
+                return@launch
+            }
+            val result = WebImportConverter.parseComboSchedule(comboScheduleJsonString, baseSlots).mapCatching { combo ->
+                val rules = combo.publicSchedules.mapIndexed { index, schedule ->
+                    ComboScheduleRuleEntity(
+                        timetableId = tableId,
+                        comboName = combo.name,
+                        ruleName = schedule.name,
+                        startDate = schedule.startDate.toString(),
+                        endDate = schedule.endDate.toString(),
+                        defaultClassDuration = schedule.defaultClassDuration,
+                        defaultBreakDuration = schedule.defaultBreakDuration,
+                        sectionTimesCsv = SettingsRepository.encodeSections(schedule.timeSlots),
+                        sortOrder = index,
+                    )
+                }
+                scheduleRepo.replaceComboRules(tableId, rules)
+                rules.size
+            }
+            withContext(Dispatchers.Main) {
+                result.onSuccess { n ->
+                    isComboScheduleImported = true
+                    AppRefresh.onDataChanged(context)
+                    showToast(if (n > 0) "作息方案导入成功（$n 条规则）！" else "作息方案导入成功（已恢复基础作息）！")
+                    if (callbackId != null) resolveJsPromise(callbackId, "true")
+                }.onFailure { e ->
+                    showToast("作息方案导入失败：${e.message}")
+                    if (callbackId != null) rejectJsPromise(callbackId, "作息方案导入失败：${e.message}")
+                }
+            }
+        }
+    }
+
     // ---- Promise 回程 ----
+
+    private fun toastMain(message: String) {
+        scope.launch(Dispatchers.Main) { showToast(message) }
+    }
 
     private fun resolveJsPromise(callbackId: String, resultRawJs: String) {
         scope.launch(Dispatchers.Main) {

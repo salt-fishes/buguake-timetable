@@ -86,6 +86,7 @@ internal fun rememberCalendarActions(
                     totalWeeks = settings.totalWeeks,
                     remindMinutesBefore = if (settings.remindEnabled) settings.remindMinutesBefore else 0,
                 ),
+                sectionTimesForDate = { date -> settings.sectionTimesOn(date) },
             )
             pendingIcsExport = ics
             icsSaver.launch("课表_${settings.timetableName.ifBlank { "我的课表" }}.ics")
@@ -111,6 +112,7 @@ internal fun rememberCalendarActions(
                         sectionTimes = settings.sectionTimes,
                         semesterStart = start,
                         totalWeeks = settings.totalWeeks,
+                        sectionTimesForDate = { date -> settings.sectionTimesOn(date) },
                     )
                     CalendarSync.sync(
                         context.contentResolver,

@@ -49,13 +49,12 @@ object CalendarSync {
         sectionTimes: List<SectionTime>,
         semesterStart: LocalDate,
         totalWeeks: Int,
+        sectionTimesForDate: ((LocalDate) -> List<SectionTime>)? = null,
     ): List<EventSpec> {
         val specs = mutableListOf<EventSpec>()
         for (e in entries) {
             val startSection = e.startSection ?: 1
             val endSection = e.endSection ?: startSection
-            val startT = sectionTimes.firstOrNull { it.section == startSection } ?: continue
-            val endT = sectionTimes.firstOrNull { it.section == endSection } ?: startT
             val weeks = e.weeksCsv.split(',')
                 .mapNotNull { it.trim().toIntOrNull() }
                 .filter { it in 1..totalWeeks }
@@ -72,6 +71,9 @@ object CalendarSync {
             for (week in weeks) {
                 val date = WeekCalculator.mondayOfWeek(semesterStart, week)
                     .plusDays((e.dayOfWeek - 1).toLong())
+                val times = sectionTimesForDate?.invoke(date) ?: sectionTimes
+                val startT = times.firstOrNull { it.section == startSection } ?: continue
+                val endT = times.firstOrNull { it.section == endSection } ?: startT
                 val start = date.atTime(startT.start).atZone(ZONE)
                 // 结束节时间早于开始节（脏数据）时用开始时间 +30 分钟，与 .ics 一致
                 val endDateTime =

@@ -14,6 +14,49 @@ data class SectionTime(
 /** 已保存的作息表预设（快捷切换用）。 */
 data class SectionPreset(val name: String, val csv: String)
 
+/**
+ * 组合作息规则（按日期范围生效的公共作息）。
+ * 与拾光 `comboSchedule.publicSchedules` 语义一致：timeSlots 已按基础作息补齐为完整节次表。
+ */
+data class ComboScheduleRule(
+    val comboName: String,
+    val ruleName: String,
+    val startDate: String,   // yyyy-MM-dd（ISO，可直接按字符串比较）
+    val endDate: String,
+    val defaultClassDuration: Int = 45,
+    val defaultBreakDuration: Int = 10,
+    val timeSlots: List<SectionTime>,
+)
+
+/** 组合作息实体 → 纯模型（解码节次 CSV）。 */
+fun ComboScheduleRuleEntity.toComboRule(): ComboScheduleRule = ComboScheduleRule(
+    comboName = comboName,
+    ruleName = ruleName,
+    startDate = startDate,
+    endDate = endDate,
+    defaultClassDuration = defaultClassDuration,
+    defaultBreakDuration = defaultBreakDuration,
+    timeSlots = SettingsRepository.decodeSections(sectionTimesCsv),
+)
+
+/** 组合作息解析：按日期匹配第一条区间规则，未命中回退基础作息。 */
+object ComboScheduleResolver {
+
+    fun effectiveSectionTimes(
+        baseTimes: List<SectionTime>,
+        rules: List<ComboScheduleRule>,
+        date: LocalDate,
+    ): List<SectionTime> {
+        if (rules.isEmpty()) return baseTimes
+        val key = date.toString()
+        val matched = rules.firstOrNull { key in it.startDate..it.endDate } ?: return baseTimes
+        if (matched.timeSlots.isEmpty()) return baseTimes
+        return baseTimes.map { base ->
+            matched.timeSlots.firstOrNull { it.section == base.section } ?: base
+        }
+    }
+}
+
 /** 用户设置（全局显示项 + 活动课表派生的学期信息）。 */
 data class ScheduleSettings(
     val semesterStart: Long,          // 活动课表第一周周一 00:00 的 epoch 毫秒
@@ -25,6 +68,10 @@ data class ScheduleSettings(
     val showLocationOnBlock: Boolean, // 课程块显示地点（默认开）
     val darkMode: String,             // system / light / dark
     val sectionTimes: List<SectionTime>,
+    /** 基础作息（未叠加组合作息），用于按日期推导任意一天的生效作息。 */
+    val baseSectionTimes: List<SectionTime> = emptyList(),
+    /** 活动课表的组合作息规则（按导入顺序）。 */
+    val comboRules: List<ComboScheduleRule> = emptyList(),
     val remindEnabled: Boolean,       // 上课前提醒（默认关）
     val remindMinutesBefore: Int,     // 提前提醒分钟数（5/10/15/20）
     val customBgEnabled: Boolean,     // 实验性：自定义背景图（磨砂玻璃风格）
@@ -39,6 +86,12 @@ data class ScheduleSettings(
     val themeTextColor: Int = 0,            // 自定义文字色（压在主题色上，ARGB；仅 mode=custom 时生效）
     val motionTilt: Boolean = false,        // 纸面受力：课表投影随手持倾角微动（默认关，仅课表页前台监听）
 ) {
+    /** 指定日期生效的作息（命中组合作息规则则覆盖对应节次，否则用基础作息）。 */
+    fun sectionTimesOn(date: LocalDate): List<SectionTime> {
+        val base = baseSectionTimes.ifEmpty { sectionTimes }
+        return ComboScheduleResolver.effectiveSectionTimes(base, comboRules, date)
+    }
+
     val semesterStartDate: LocalDate?
         get() = if (semesterStart == 0L) null
         else java.time.Instant.ofEpochMilli(semesterStart)

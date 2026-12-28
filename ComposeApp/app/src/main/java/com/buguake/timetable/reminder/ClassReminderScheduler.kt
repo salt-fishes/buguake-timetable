@@ -82,9 +82,10 @@ object ClassReminderScheduler {
             val week = WeekCalculator.currentWeek(settings.semesterStartDate, date)
             val weekendHidden = date.dayOfWeek.value >= 6 && !settings.showWeekend
             if (week >= 1 && !weekendHidden) {
+                val dayTimes = settings.sectionTimesOn(date)
                 for (e in entries) {
                     if (e.dayOfWeek != date.dayOfWeek.value || !e.isInWeek(week)) continue
-                    val span = TimeUtils.sectionMinutes(settings.sectionTimes, e.startSection ?: continue)
+                    val span = TimeUtils.sectionMinutes(dayTimes, e.startSection ?: continue)
                         ?: continue
                     val start = date.atTime(LocalTime.of(span.first / 60, span.first % 60))
                     val remindAt = start.minusMinutes(settings.remindMinutesBefore.toLong())
@@ -136,9 +137,10 @@ object ClassReminderScheduler {
             val week = WeekCalculator.currentWeek(settings.semesterStartDate, date)
             val weekendHidden = date.dayOfWeek.value >= 6 && !settings.showWeekend
             if (week >= 1 && !weekendHidden) {
+                val dayTimes = settings.sectionTimesOn(date)
                 for (e in entries) {
                     if (e.dayOfWeek != date.dayOfWeek.value || !e.isInWeek(week)) continue
-                    val span = TimeUtils.sectionMinutes(settings.sectionTimes, e.startSection ?: continue)
+                    val span = TimeUtils.sectionMinutes(dayTimes, e.startSection ?: continue)
                         ?: continue
                     val start = date.atTime(LocalTime.of(span.first / 60, span.first % 60))
                     if (!start.isAfter(now)) continue
@@ -181,7 +183,7 @@ object ClassReminderScheduler {
         ) return
         ensureChannel(nm)
         val span = TimeUtils.sectionMinutes(
-            SettingsRepository.getInstance(context).current.sectionTimes,
+            SettingsRepository.getInstance(context).current.sectionTimesOn(up.startAt.toLocalDate()),
             up.entry.startSection ?: 1,
         )
         val timeText = span?.let { "今天 ${fmt(it.first)}" } ?: up.entry.sectionRangeLabel

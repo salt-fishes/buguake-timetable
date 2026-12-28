@@ -32,7 +32,7 @@ import java.util.concurrent.TimeUnit
  */
 internal val SELF_HOSTED_REPO_MIRRORS = mapOf(
     RepoDescriptor.OFFICIAL.id to
-        "https://schedule.saltfish.top/repo/XingHeYuZhuan/shiguang_warehouse",
+        "https://schedule.saltfish.top/repo/ShiGuangSchedule/shiguang_warehouse",
     RepoDescriptor.OURS.id to
         "https://schedule.saltfish.top/repo/salt-fishes/shiguang_warehouse",
 )
@@ -84,7 +84,10 @@ data class RepoDescriptor(
 
     companion object {
         /** 拾光官方上游仓库：默认导入源（社区生态主仓，适配最新鲜）。 */
-        val OFFICIAL = RepoDescriptor("XingHeYuZhuan", "shiguang_warehouse")
+        val OFFICIAL = RepoDescriptor("ShiGuangSchedule", "shiguang_warehouse")
+
+        /** 旧组织名预设：已合并进 ShiGuangSchedule，保留常量用于迁移旧选择。 */
+        const val LEGACY_OFFICIAL_ID = "XingHeYuZhuan_shiguang_warehouse"
 
         /** 本项目维护的镜像仓库：官方上游失效时的备用源。 */
         val OURS = RepoDescriptor("salt-fishes", "shiguang_warehouse")
@@ -122,9 +125,11 @@ class RepoStore private constructor(context: Context) {
 
     private val prefs = context.getSharedPreferences("webimport_repo", Context.MODE_PRIVATE)
 
-    /** 当前导入源（从未选择时为拾光官方上游）。 */
+    /** 当前导入源（从未选择时为拾光官方上游；旧组织预设自动迁到新仓库）。 */
     fun selected(): RepoDescriptor =
-        prefs.getString(K_SELECTED, null)?.let { decode(it) } ?: RepoDescriptor.OFFICIAL
+        prefs.getString(K_SELECTED, null)?.let { decode(it) }?.let { repo ->
+            if (repo.id == RepoDescriptor.LEGACY_OFFICIAL_ID) RepoDescriptor.OFFICIAL else repo
+        } ?: RepoDescriptor.OFFICIAL
 
     fun select(repo: RepoDescriptor) {
         prefs.edit().putString(K_SELECTED, encode(repo)).apply()

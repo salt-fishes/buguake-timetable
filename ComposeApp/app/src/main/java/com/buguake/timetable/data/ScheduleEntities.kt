@@ -67,6 +67,30 @@ data class ScheduleEntryEntity(
     @ColumnInfo(defaultValue = "") val customEndTime: String = "",
 )
 
+/** 组合作息规则（按日期范围切换的公共作息，导入自拾光适配脚本 saveComboSchedule）。 */
+@Entity(
+    tableName = "combo_schedule_rules",
+    foreignKeys = [ForeignKey(
+        entity = TimetableEntity::class,
+        parentColumns = ["id"],
+        childColumns = ["timetableId"],
+        onDelete = ForeignKey.CASCADE,
+    )],
+    indices = [Index("timetableId")]
+)
+data class ComboScheduleRuleEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val timetableId: Long,
+    val comboName: String,
+    val ruleName: String,
+    val startDate: String,          // yyyy-MM-dd
+    val endDate: String,
+    @ColumnInfo(defaultValue = "45") val defaultClassDuration: Int = 45,
+    @ColumnInfo(defaultValue = "10") val defaultBreakDuration: Int = 10,
+    val sectionTimesCsv: String,    // 已对齐基础作息后的完整节次表
+    val sortOrder: Int = 0,
+)
+
 /** 条目 + 课程名聚合视图（UI/小组件直接消费）。 */
 data class EntryWithCourse(
     val entryId: Long,

@@ -81,7 +81,7 @@ cd ComposeApp
 
 ## 🤝 参与贡献
 
-- **新增 / 修复学校适配**：到 [XingHeYuZhuan/shiguang_warehouse](https://github.com/XingHeYuZhuan/shiguang_warehouse) 提 Issue 或 PR，合并后应用内重新同步索引即可生效，无需改客户端
+- **新增 / 修复学校适配**：到 [ShiGuangSchedule/shiguang_warehouse](https://github.com/ShiGuangSchedule/shiguang_warehouse) 提 Issue 或 PR，合并后应用内重新同步索引即可生效，无需改客户端
 - **反馈问题**：在本仓库提 Issue，附教务系统网址、学校名称、失败截图或日志
 - **客户端改进**：代码、界面、文案、文档都欢迎 PR，提交前请跑 `.\gradlew.bat :app:testDebugUnitTest`
 

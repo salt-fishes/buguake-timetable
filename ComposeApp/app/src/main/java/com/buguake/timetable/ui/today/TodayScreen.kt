@@ -87,10 +87,13 @@ fun TodayScreen(
     val tomorrowWeek = remember(settings.semesterStart, tomorrow) {
         WeekCalculator.currentWeek(settings.semesterStartDate, tomorrow)
     }
-    val tomorrowEntries = remember(entries, tomorrowWeek, tomorrow, settings.sectionTimes) {
+    val tomorrowTimes = remember(settings.sectionTimes, settings.comboRules, tomorrow) {
+        settings.sectionTimesOn(tomorrow)
+    }
+    val tomorrowEntries = remember(entries, tomorrowWeek, tomorrow, tomorrowTimes) {
         entries
             .filter { it.dayOfWeek == tomorrow.dayOfWeek.value && it.isInWeek(tomorrowWeek) }
-            .sortedBy { it.minutesOfDay(settings.sectionTimes)?.first ?: 99 * 60 }
+            .sortedBy { it.minutesOfDay(tomorrowTimes)?.first ?: 99 * 60 }
     }
     val now = rememberNowMinute()  // 每分钟自动更新
     val nowMinutes = now.hour * 60 + now.minute
@@ -161,7 +164,7 @@ fun TodayScreen(
                     EmptyTodayCard(
                         tomorrowLabel = WEEKDAY_FULL_NAMES[tomorrow.dayOfWeek.value - 1],
                         tomorrowEntries = tomorrowEntries,
-                        settings = settings,
+                        tomorrowTimes = tomorrowTimes,
                     )
                 }
             }
@@ -321,7 +324,7 @@ private fun NoTimetableCard(
 private fun EmptyTodayCard(
     tomorrowLabel: String,
     tomorrowEntries: List<EntryWithCourse>,
-    settings: ScheduleSettings,
+    tomorrowTimes: List<com.buguake.timetable.data.SectionTime>,
 ) {
     StickerCard(
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -368,7 +371,7 @@ private fun EmptyTodayCard(
                 Spacer(Modifier.height(4.dp))
                 val first = tomorrowEntries.firstOrNull()
                 if (first != null) {
-                    val span = first.minutesOfDay(settings.sectionTimes)
+                    val span = first.minutesOfDay(tomorrowTimes)
                     val start = span?.let { TimeUtils.hm(LocalTime.of(it.first / 60, it.first % 60)) }
                     Text(
                         buildString {

@@ -45,6 +45,7 @@ class SettingsRepository private constructor(context: Context) :
     // 初始值用纯内存默认（不碰磁盘）；真实偏好在 init 的 IO 首读后替换并 recompute
     private var prefsSettings: ScheduleSettings = defaultSettings()
     private var activeTimetable: TimetableEntity? = null
+    private var activeComboRules: List<ComboScheduleRuleEntity> = emptyList()
 
     private val _settings = MutableStateFlow(prefsSettings)
     val settings: Flow<ScheduleSettings> = _settings
@@ -75,6 +76,15 @@ class SettingsRepository private constructor(context: Context) :
                     ready.complete(Unit) // 首条课表数据到达即就绪（重复调用为 no-op）
                 }
         }
+        scope.launch {
+            // 组合作息规则变化（导入/清空）同样驱动当前生效作息重算
+            _activeTimetableId
+                .flatMapLatest { id -> dao.observeComboRules(id) }
+                .collect { rules ->
+                    activeComboRules = rules
+                    recompute()
+                }
+        }
     }
 
     private fun merged(): ScheduleSettings {
@@ -82,12 +92,26 @@ class SettingsRepository private constructor(context: Context) :
         val base = prefsSettings
         // 作息按活动课表派生：课表未单独设置（0/空）时继承全局偏好
         val perDay = tt?.sectionsPerDay?.takeIf { it in 4..16 } ?: base.sectionsPerDay
-        val times = sectionTimesFor(tt?.sectionTimesCsv, perDay, base.sectionTimes)
+        val baseTimes = sectionTimesFor(tt?.sectionTimesCsv, perDay, base.sectionTimes)
+        val rules = activeComboRules.map { r ->
+            ComboScheduleRule(
+                comboName = r.comboName,
+                ruleName = r.ruleName,
+                startDate = r.startDate,
+                endDate = r.endDate,
+                defaultClassDuration = r.defaultClassDuration,
+                defaultBreakDuration = r.defaultBreakDuration,
+                timeSlots = decodeSections(r.sectionTimesCsv),
+            )
+        }
+        val times = ComboScheduleResolver.effectiveSectionTimes(baseTimes, rules, LocalDate.now())
         return base.copy(
             semesterStart = tt?.startMillis?.takeIf { it != 0L } ?: base.semesterStart,
             totalWeeks = tt?.totalWeeks ?: base.totalWeeks,
             sectionsPerDay = perDay,
             sectionTimes = times,
+            baseSectionTimes = baseTimes,
+            comboRules = rules,
             timetableId = tt?.id ?: 0L,
             timetableName = tt?.name ?: "",
         )
@@ -242,14 +266,22 @@ class SettingsRepository private constructor(context: Context) :
     suspend fun setSectionsPerDay(n: Int) {
         val count = n.coerceIn(4, 16)
         val tt = dao.getTimetable(_activeTimetableId.value)
-        if (tt != null) dao.updateTimetable(tt.copy(sectionsPerDay = count))
+        if (tt != null) {
+            // 手动调整基础作息后，旧的组合作息规则（按旧节数对齐）已失效
+            dao.deleteComboRules(tt.id)
+            dao.updateTimetable(tt.copy(sectionsPerDay = count))
+        }
         else prefs.edit().putInt(KEY_SECTIONS_PER_DAY, count).apply()
     }
 
     /** 覆盖整张节次时间表：写活动课表。 */
     suspend fun setSectionTimes(times: List<SectionTime>) {
         val tt = dao.getTimetable(_activeTimetableId.value)
-        if (tt != null) dao.updateTimetable(tt.copy(sectionTimesCsv = encodeSections(times)))
+        if (tt != null) {
+            // 手动编辑基础作息时清除组合作息，确保用户刚设置的时间立即生效
+            dao.deleteComboRules(tt.id)
+            dao.updateTimetable(tt.copy(sectionTimesCsv = encodeSections(times)))
+        }
         else prefs.edit().putString(KEY_SECTION_TIMES, encodeSections(times)).apply()
     }
 

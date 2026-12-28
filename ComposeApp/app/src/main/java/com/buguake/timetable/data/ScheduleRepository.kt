@@ -74,8 +74,19 @@ class ScheduleRepository(private val dao: ScheduleDao) {
         )
         val weeks = newTotalWeeks.coerceIn(8, 30)
         dao.copyCourses(source.id, newId, { ScheduleRepository.colorIndexFor(it) }, weeks)
+        dao.copyComboRules(source.id, newId)
         return newId
     }
+
+    // ---- 组合作息 ----
+
+    suspend fun getComboRules(timetableId: Long): List<ComboScheduleRuleEntity> =
+        dao.getComboRules(timetableId)
+
+    suspend fun replaceComboRules(timetableId: Long, rules: List<ComboScheduleRuleEntity>) =
+        dao.replaceComboRules(timetableId, rules)
+
+    suspend fun clearComboRules(timetableId: Long) = dao.deleteComboRules(timetableId)
 
     // ---- 导入 / 清除 ----
 

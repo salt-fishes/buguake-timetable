@@ -48,6 +48,7 @@ import com.buguake.timetable.webimport.SchoolData
 import com.buguake.timetable.webimport.bridge.JS_BRIDGE_INIT
 import com.buguake.timetable.webimport.bridge.WebBridgeHandler
 import com.buguake.timetable.webimport.bridge.WebDialogHost
+import com.buguake.timetable.webimport.bridge.wrapAdapterScript
 import kotlinx.coroutines.launch
 
 /** 桥弹窗的 UI 状态（Host 渲染，Handler 回调驱动）。 */
@@ -227,7 +228,8 @@ fun ImportWebViewScreen(
             return
         }
         injectedAtTable = tableId
-        evaluateJs("window.currentTableId = '$tableId';\n$jsContent", null)
+        handler.resetSessionState()
+        evaluateJs("window.currentTableId = '$tableId';\n" + wrapAdapterScript(jsContent), null)
         SystemPrompt.toast(context, "已注入适配器脚本，正在执行…")
     }
 

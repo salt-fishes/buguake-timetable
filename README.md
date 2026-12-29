@@ -19,7 +19,7 @@
 
 </div>
 
-> 当前版本 **v1.8.1**｜支持 Android 8.0 及以上（arm64-v8a）｜JDK 21 + Android SDK 37 构建
+> 当前版本 **v1.8.2**｜支持 Android 8.0 及以上（arm64-v8a）｜JDK 21 + Android SDK 37 构建
 
 ## 🖼️ 界面预览
 
@@ -45,9 +45,9 @@
 
 ## 🚀 最近更新
 
-**v1.8.1**（2026-12-28）：重写教务网页导入流程，解析成功后选择新建或覆盖课表，修复导入已有课表闪退；首页课表当前时间三角改为顶角贴住正在上课的课程卡片；导入校验对齐拾光。
+**v1.8.2**（2026-12-29）：教务导入的确认/输入/单选回调弹窗改为贴纸风并支持校验错误内联提示；补充安全证书异常提示，可选择继续访问或取消。
 
-完整记录见 [官网更新日志](https://schedule.saltfish.top/changelog.html) · [GitHub Releases](https://github.com/salt-fishes/buguake-timetable/releases) · [v1.8.1 发版说明](docs/releases/v1.8.1.md)（[v1.8](docs/releases/v1.8.md)、[v1.7.1](docs/releases/v1.7.1.md)、[v1.7](docs/releases/v1.7.md)）。
+完整记录见 [官网更新日志](https://schedule.saltfish.top/changelog.html) · [GitHub Releases](https://github.com/salt-fishes/buguake-timetable/releases) · [v1.8.2 发版说明](docs/releases/v1.8.2.md)（[v1.8.1](docs/releases/v1.8.1.md)、[v1.8](docs/releases/v1.8.md)、[v1.7.1](docs/releases/v1.7.1.md)）。
 
 ## 📚 文档与项目结构
 

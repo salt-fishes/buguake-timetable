@@ -22,6 +22,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
@@ -114,6 +116,20 @@ fun ImportWebViewScreen(
     var pageTitle by remember { mutableStateOf("") }
     // 原始 UA（切回手机模式用）；JwxtWebView 建好 WebView 后回填
     var defaultUserAgent by remember { mutableStateOf<String?>(null) }
+    // 安全证书错误待确认（对齐拾光 ShowSslWarning）
+    var sslWarning by remember { mutableStateOf<SslWarningState?>(null) }
+
+    fun resolveSslWarning(proceed: Boolean) {
+        val pending = sslWarning ?: return
+        sslWarning = null
+        if (proceed) pending.onProceed() else pending.onCancel()
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            // 页面退出时仍有未处理的证书错误：取消加载避免 WebView/SslErrorHandler 悬挂
+            sslWarning?.onCancel?.invoke()
+        }
+    }
 
     val keyboard = LocalSoftwareKeyboardController.current
 
@@ -392,6 +408,11 @@ fun ImportWebViewScreen(
             onProgress = { progress = it },
             onWebView = { webViewRef = it },
             onDefaultUserAgent = { defaultUserAgent = it },
+            onSslError = { failingUrl, onProceed, onCancel ->
+                // 连续多次证书错误时先取消上一个，只保留当前待确认项
+                sslWarning?.onCancel?.invoke()
+                sslWarning = SslWarningState(failingUrl, onProceed, onCancel)
+            },
             modifier = Modifier.weight(1f).fillMaxWidth(),
         )
         Row(
@@ -455,53 +476,65 @@ fun ImportWebViewScreen(
         )
     }
 
-    // ---- 桥弹窗：全部交给系统（框架）对话框 ----
-    // 独立窗口 + ROM 原生样式：WebView 之上不会被页面内容遮挡，页面也没法把它伪装成应用自己的弹窗。
-    // 对话框实例与 Compose 状态同生命周期：状态清空即 dismiss，页面退出不残留窗口。
+    // ---- 桥回调弹窗：统一使用应用贴纸风对话框（对齐拾光 WebDialogHost 的三种回调） ----
+    // 顶层层级由 Compose Dialog 自身窗口保证，WebView 页面内容无法遮挡或伪装。
     val activeDialog = dialog
-    if (activeDialog != null) {
-        val dark = isDarkTheme()
-        DisposableEffect(activeDialog) {
-            val built = when (activeDialog) {
-                is BridgeDialog.Alert -> SystemPrompt.alert(
-                    context = context,
-                    dark = dark,
-                    title = activeDialog.title,
-                    message = activeDialog.content,
-                    confirmText = activeDialog.confirmText,
-                    cancelText = "取消",
-                    onClose = { dialog = null },
-                    onResult = activeDialog.onResult,
-                )
-
-                is BridgeDialog.Prompt -> SystemPrompt.input(
-                    context = context,
-                    dark = dark,
-                    title = activeDialog.title,
-                    tip = activeDialog.tip,
-                    defaultText = activeDialog.defaultText,
-                    onSubmit = activeDialog.onSubmit,
-                    onClose = { dialog = null },
-                    onCancel = {
-                        dialog = null
-                        activeDialog.onCancel()
-                    },
-                )
-
-                is BridgeDialog.SingleSelection -> SystemPrompt.singleChoice(
-                    context = context,
-                    dark = dark,
-                    title = activeDialog.title,
-                    items = activeDialog.items,
-                    defaultSelectedIndex = activeDialog.defaultSelectedIndex,
-                    onClose = { dialog = null },
-                    onResult = activeDialog.onResult,
-                )
-            }
-            built.show()
-            onDispose { if (built.isShowing) built.dismiss() }
-        }
+    val closeActiveDialog = { if (dialog === activeDialog) dialog = null }
+    when (activeDialog) {
+        is BridgeDialog.Alert -> BridgeAlertDialog(
+            data = activeDialog,
+            onClose = closeActiveDialog,
+        )
+        is BridgeDialog.Prompt -> BridgePromptDialog(
+            data = activeDialog,
+            onClose = closeActiveDialog,
+        )
+        is BridgeDialog.SingleSelection -> BridgeSingleSelectionDialog(
+            data = activeDialog,
+            onClose = closeActiveDialog,
+        )
+        null -> Unit
     }
+
+    // ---- 安全证书错误：继续访问 / 取消（对齐拾光 SslWarningHost，贴纸风） ----
+    sslWarning?.let { warning ->
+        BridgeSslWarningDialog(
+            url = warning.url,
+            onProceed = { resolveSslWarning(true) },
+            onCancel = { resolveSslWarning(false) },
+        )
+    }
+}
+
+/** 待处理的证书错误（回调来自 JwxtWebView 的 onReceivedSslError）。 */
+private data class SslWarningState(
+    val url: String,
+    val onProceed: () -> Unit,
+    val onCancel: () -> Unit,
+)
+
+/** 安全证书错误确认：继续访问放行本次加载，取消则中止。 */
+@Composable
+private fun BridgeSslWarningDialog(
+    url: String,
+    onProceed: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val message = if (url.isBlank()) {
+        "您正在访问的网站证书不安全或已过期，继续访问可能存在数据泄漏风险。是否继续访问？"
+    } else {
+        "您正在访问的网站证书不安全或已过期（$url），继续访问可能存在数据泄漏风险。是否继续访问？"
+    }
+    StickerDialog(
+        onDismissRequest = onCancel,
+        title = "安全警告",
+        text = message,
+        confirmText = "继续访问",
+        dismissText = "取消",
+        danger = true,
+        onConfirm = onProceed,
+        onDismiss = onCancel,
+    )
 }
 
 /**
@@ -660,3 +693,200 @@ private fun SaveImportDialog(
 
 /** 保存目标模式。 */
 private enum class PickerMode { NEW, EXISTING }
+
+/** 桥回调：确认提示（对应拾光 AlertDialogHost）。确定返回 true，取消 / 返回返回 false。 */
+@Composable
+private fun BridgeAlertDialog(
+    data: BridgeDialog.Alert,
+    onClose: () -> Unit,
+) {
+    StickerDialog(
+        onDismissRequest = {
+            onClose()
+            data.onResult(false)
+        },
+        title = data.title,
+        text = data.content.takeIf { it.isNotBlank() },
+        confirmText = data.confirmText.ifBlank { "确定" },
+        dismissText = "取消",
+        onConfirm = {
+            onClose()
+            data.onResult(true)
+        },
+        onDismiss = {
+            onClose()
+            data.onResult(false)
+        },
+    )
+}
+
+/**
+ * 桥回调：输入提示（对应拾光 PromptHost）。
+ * 适配器可通过 validatorJsFunction 在页面内校验，失败信息内联显示在输入框下方且弹窗保持打开。
+ */
+@Composable
+private fun BridgePromptDialog(
+    data: BridgeDialog.Prompt,
+    onClose: () -> Unit,
+) {
+    var input by remember(data) { mutableStateOf(data.defaultText) }
+    var error by remember(data) { mutableStateOf<String?>(null) }
+    var validating by remember(data) { mutableStateOf(false) }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val fieldFocus = remember { FocusRequester() }
+
+    LaunchedEffect(data) {
+        // 等弹窗窗口挂好后再聚焦，避免 FocusRequester 尚未附着时抛出异常
+        repeat(2) { androidx.compose.runtime.withFrameNanos { } }
+        runCatching { fieldFocus.requestFocus() }
+        keyboard?.show()
+    }
+
+    fun submit() {
+        if (validating) return
+        validating = true
+        error = null
+        data.onSubmit(
+            input,
+            { message ->
+                validating = false
+                error = message
+            },
+            {
+                validating = false
+                onClose()
+            },
+        )
+    }
+
+    StickerDialog(
+        onDismissRequest = {
+            if (!validating) {
+                onClose()
+                data.onCancel()
+            }
+        },
+        title = data.title,
+        confirmText = if (validating) "校验中…" else "确定",
+        dismissText = "取消",
+        confirmEnabled = !validating,
+        dismissEnabled = !validating,
+        onConfirm = { submit() },
+        onDismiss = {
+            if (!validating) {
+                onClose()
+                data.onCancel()
+            }
+        },
+        content = {
+            if (data.tip.isNotBlank()) {
+                Text(
+                    data.tip,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(10.dp))
+            }
+            StickerTextField(
+                value = input,
+                onValueChange = {
+                    input = it
+                    error = null
+                },
+                placeholder = "请输入",
+                enabled = !validating,
+                isError = error != null,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submit() }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(fieldFocus),
+            )
+            error?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+        },
+    )
+}
+
+/**
+ * 桥回调：单选列表（对应拾光 SingleSelectionHost）。
+ * 未提供默认项（-1）时不预选，未选中前禁用确定；取消 / 返回返回 null。
+ */
+@Composable
+private fun BridgeSingleSelectionDialog(
+    data: BridgeDialog.SingleSelection,
+    onClose: () -> Unit,
+) {
+    var selectedIndex by remember(data) {
+        mutableStateOf(data.defaultSelectedIndex.takeIf { it in data.items.indices })
+    }
+    StickerDialog(
+        onDismissRequest = {
+            onClose()
+            data.onResult(null)
+        },
+        title = data.title,
+        confirmText = "确定",
+        dismissText = "取消",
+        confirmEnabled = selectedIndex != null,
+        onConfirm = {
+            val index = selectedIndex
+            if (index != null) {
+                onClose()
+                data.onResult(index)
+            }
+        },
+        onDismiss = {
+            onClose()
+            data.onResult(null)
+        },
+        content = {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 300.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                data.items.forEachIndexed { index, item ->
+                    val selected = selectedIndex == index
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                if (selected) {
+                                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
+                                } else {
+                                    androidx.compose.ui.graphics.Color.Transparent
+                                }
+                            )
+                            .clickable { selectedIndex = index }
+                            .padding(vertical = 4.dp, horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = selected,
+                            onClick = { selectedIndex = index },
+                        )
+                        Text(
+                            item,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 6.dp),
+                        )
+                    }
+                }
+            }
+        },
+    )
+}

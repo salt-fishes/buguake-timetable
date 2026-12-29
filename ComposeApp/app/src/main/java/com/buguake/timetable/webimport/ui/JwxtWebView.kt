@@ -1,7 +1,9 @@
 package com.buguake.timetable.webimport.ui
 
 import android.annotation.SuppressLint
+import android.net.http.SslError
 import android.webkit.CookieManager
+import android.webkit.SslErrorHandler
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -40,10 +42,13 @@ fun JwxtWebView(
     onWebView: (WebView) -> Unit = {},
     /** 回填 WebView 自带 UA（调用方切回手机模式时复用，与拾光 WebCompatDelegate 一致）。 */
     onDefaultUserAgent: (String) -> Unit = {},
+    /** 证书错误回调（对齐拾光 onReceivedSslError）；为空时按系统默认取消加载。 */
+    onSslError: ((failingUrl: String, onProceed: () -> Unit, onCancel: () -> Unit) -> Unit)? = null,
 ) {
     // 桌面模式可随时切换（切 UA + 重载），回调里读最新值
     val desktop by rememberUpdatedState(desktopMode)
     val notifyDefaultUa by rememberUpdatedState(onDefaultUserAgent)
+    val currentOnSslError by rememberUpdatedState(onSslError)
 
     AndroidView(
         factory = { ctx ->
@@ -103,6 +108,24 @@ fun JwxtWebView(
                     override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
                         super.doUpdateVisitedHistory(view, url, isReload)
                         onHistoryChanged(view, url)
+                    }
+
+                    override fun onReceivedSslError(
+                        view: WebView?,
+                        handler: SslErrorHandler?,
+                        error: SslError?,
+                    ) {
+                        val callback = currentOnSslError
+                        if (callback == null) {
+                            super.onReceivedSslError(view, handler, error)
+                        } else {
+                            val failingUrl = error?.url ?: view?.url ?: ""
+                            callback(
+                                failingUrl,
+                                { handler?.proceed() },
+                                { handler?.cancel() },
+                            )
+                        }
                     }
                 }
                 setWebChromeClient(object : android.webkit.WebChromeClient() {

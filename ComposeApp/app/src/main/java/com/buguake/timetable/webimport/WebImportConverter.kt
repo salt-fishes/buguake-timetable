@@ -127,10 +127,25 @@ object WebImportConverter {
             val name = o.optString("name", "").trim()
             if (name.isEmpty()) continue
             val teacher = o.optString("teacher", "").trim()
-            val weekDesc = o.optString("weekDesc", o.optString("weeks", "")).trim()
+            val rawWeekDesc = o.optString("weekDesc", "").trim()
+            val weeksArray = o.optJSONArray("weeks")
+            val weeksFromArray = weeksArray?.let { arr ->
+                (0 until arr.length())
+                    .mapNotNull { idx -> arr.optInt(idx, -1).takeIf { it in 1..60 } }
+                    .distinct()
+                    .sorted()
+            }.orEmpty()
+            // 旧适配器把周次放在 weeks 字符串里；新适配器可传结构化 weeks 数组
+            val legacyWeeksText = if (weeksArray == null) o.optString("weeks", "").trim() else ""
+            val weekDesc = rawWeekDesc
+                .ifBlank { legacyWeeksText }
+                .ifBlank { com.buguake.timetable.data.OtherCourseSchedule.formatWeeks(weeksFromArray) }
+            val weeks = weeksFromArray.ifEmpty {
+                com.buguake.timetable.data.OtherCourseSchedule.parseWeeks(weekDesc)
+            }
             val key = name + "\u0000" + teacher
             if (!seen.add(key)) continue
-            result += OtherCourse(name = name, teacher = teacher, weekDesc = weekDesc)
+            result += OtherCourse(name = name, teacher = teacher, weekDesc = weekDesc, weeks = weeks)
         }
         result
     }

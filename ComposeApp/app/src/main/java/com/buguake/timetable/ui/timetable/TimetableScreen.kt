@@ -488,6 +488,16 @@ fun TimetableScreen(
                 ) exam else null
             }
         }
+        // 其他课程按各自周次展示：当前展示周不在课程周次内时隐藏
+        val weekOtherCourses = remember(otherCourses, settledWeek) {
+            otherCourses.filter {
+                com.buguake.timetable.data.OtherCourseSchedule.isVisibleInWeek(
+                    weeksCsv = it.weeksCsv,
+                    weekDesc = it.weekDesc,
+                    week = settledWeek,
+                )
+            }
+        }
         Column(
             Modifier
                 .weight(1f)
@@ -537,11 +547,19 @@ fun TimetableScreen(
                 }
             }
 
-            // 无固定星期/节次的其他课程（实践课、课程设计等）：有数据时才显示
-            OtherCoursesSection(
-                courses = otherCourses,
-                onCourseClick = { otherCourseDetail = it },
-            )
+            // 无固定星期/节次的其他课程（实践课、课程设计等）：仅当前周有安排时显示
+            androidx.compose.animation.AnimatedVisibility(
+                visible = weekOtherCourses.isNotEmpty(),
+                enter = androidx.compose.animation.expandVertically(AppMotion.spatial()) +
+                    fadeIn(AppMotion.effects()),
+                exit = androidx.compose.animation.shrinkVertically(AppMotion.spatialFast()) +
+                    fadeOut(AppMotion.effectsFast()),
+            ) {
+                OtherCoursesSection(
+                    courses = weekOtherCourses,
+                    onCourseClick = { otherCourseDetail = it },
+                )
+            }
 
             // 网格外考试：沿用考试安排列表的卡片样式，点击同样弹考试详情；出现/消失平滑展开
             androidx.compose.animation.AnimatedVisibility(
@@ -667,22 +685,9 @@ fun TimetableScreen(
         com.buguake.timetable.campus.ui.ExamDetailDialog(e) { examDetail = null }
     }
 
-    // 其他课程详情：点击「其他课程」横条中的课程查看教师与周次说明
+    // 其他课程详情：点击卡片查看教师与周次说明
     otherCourseDetail?.let { course ->
-        val detail = buildList {
-            add(course.name)
-            if (course.teacher.isNotBlank()) add("教师：${course.teacher}")
-            if (course.weekDesc.isNotBlank()) add("周次：${course.weekDesc}")
-            if (course.teacher.isBlank() && course.weekDesc.isBlank()) add("无固定星期/节次")
-        }.joinToString("\n")
-        StickerDialog(
-            onDismissRequest = { otherCourseDetail = null },
-            title = "其他课程",
-            text = detail,
-            confirmText = "知道了",
-            dismissText = null,
-            onConfirm = { otherCourseDetail = null },
-        )
+        OtherCourseDetailDialog(course = course, onDismiss = { otherCourseDetail = null })
     }
 }
 

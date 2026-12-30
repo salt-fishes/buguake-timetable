@@ -36,10 +36,26 @@ class WebImportConverterTest {
         assertEquals("机械课程设计", list[0].name)
         assertEquals("孙长敬", list[0].teacher)
         assertEquals("1-16周", list[0].weekDesc)
+        assertEquals((1..16).toList(), list[0].weeks)
         assertEquals("思想政治理论课实践1", list[1].name)
         assertEquals("林国治", list[1].teacher)
         assertEquals("电子实习A", list[2].name)
         assertEquals("1-6周", list[2].weekDesc)
+        assertEquals((1..6).toList(), list[2].weeks)
+    }
+
+    @Test
+    fun `其他课程 - 支持结构化 weeks 数组与单双周文本`() {
+        val json = """
+        [
+          {"name":"金工实习","teacher":"王老师","weekDesc":"1-8周(单)"},
+          {"name":"毕业实习","weeks":[2,4,6,8]}
+        ]
+        """.trimIndent()
+        val list = WebImportConverter.parseOtherCourses(json).getOrThrow()
+        assertEquals(listOf(1, 3, 5, 7), list[0].weeks)
+        assertEquals(listOf(2, 4, 6, 8), list[1].weeks)
+        assertEquals("2-8周(双)", list[1].weekDesc)
     }
 
     @Test

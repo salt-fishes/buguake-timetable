@@ -72,6 +72,8 @@ data class OtherCourse(
     val name: String,
     val teacher: String = "",
     val weekDesc: String = "",
+    /** 结构化周次（1..60）；空表示未提供/无法解析，按每周显示。 */
+    val weeks: List<Int> = emptyList(),
 )
 
 /**

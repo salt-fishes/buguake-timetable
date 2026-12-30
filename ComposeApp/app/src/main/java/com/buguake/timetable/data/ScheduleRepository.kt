@@ -198,6 +198,7 @@ class ScheduleRepository(private val dao: ScheduleDao) {
                 name = item.name,
                 teacher = item.teacher,
                 weekDesc = item.weekDesc,
+                weeksCsv = item.weeks.joinToString(","),
                 sortOrder = index,
             )
         }

@@ -12,7 +12,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TimetableEntity::class, CourseEntity::class, ScheduleEntryEntity::class,
         ComboScheduleRuleEntity::class, OtherCourseEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -124,6 +124,13 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** 8 → 9：其他课程增加结构化周次列（旧数据留空，展示时回退解析 weekDesc）。 */
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `other_courses` ADD COLUMN `weeksCsv` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase =
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -131,7 +138,10 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "composeapp.db"
                 )
-                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                    .addMigrations(
+                        MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
+                        MIGRATION_7_8, MIGRATION_8_9,
+                    )
                     .build().also { INSTANCE = it }
             }
     }

@@ -108,6 +108,8 @@ data class OtherCourseEntity(
     val name: String,
     val teacher: String = "",
     val weekDesc: String = "",
+    /** 结构化周次 CSV（如 `1,2,3`）；旧数据为空时回退解析 [weekDesc]。 */
+    val weeksCsv: String = "",
     val sortOrder: Int = 0,
 )
 

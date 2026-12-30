@@ -19,7 +19,7 @@
 
 </div>
 
-> 当前版本 **v1.8.5**｜支持 Android 8.0 及以上（arm64-v8a）｜JDK 21 + Android SDK 37 构建
+> 当前版本 **v1.8.6**｜支持 Android 8.0 及以上（arm64-v8a）｜JDK 21 + Android SDK 37 构建
 
 ## 🖼️ 界面预览
 
@@ -45,9 +45,9 @@
 
 ## 🚀 最近更新
 
-**v1.8.5**（2026-12-31）：其他课程改为每门课一张独立贴纸卡片，按教务周次在当前周显示，并改用独立详情弹窗与配色。
+**v1.8.6**（2026-12-31）：首页正在上课三角形仅在当前时刻有课程进行时显示，课间休息、无课或课程结束后自动隐藏。
 
-完整记录见 [官网更新日志](https://schedule.saltfish.top/changelog.html) · [GitHub Releases](https://github.com/salt-fishes/buguake-timetable/releases) · [v1.8.5 发版说明](docs/releases/v1.8.5.md)（[v1.8.4](docs/releases/v1.8.4.md)、[v1.8.3](docs/releases/v1.8.3.md)、[v1.8.2](docs/releases/v1.8.2.md)、[v1.8.1](docs/releases/v1.8.1.md)、[v1.8](docs/releases/v1.8.md)）。
+完整记录见 [官网更新日志](https://schedule.saltfish.top/changelog.html) · [GitHub Releases](https://github.com/salt-fishes/buguake-timetable/releases) · [v1.8.6 发版说明](docs/releases/v1.8.6.md)（[v1.8.5](docs/releases/v1.8.5.md)、[v1.8.4](docs/releases/v1.8.4.md)、[v1.8.3](docs/releases/v1.8.3.md)、[v1.8.2](docs/releases/v1.8.2.md)、[v1.8.1](docs/releases/v1.8.1.md)、[v1.8](docs/releases/v1.8.md)）。
 
 ## 📚 文档与项目结构
 

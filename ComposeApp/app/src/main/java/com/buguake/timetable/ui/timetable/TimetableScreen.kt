@@ -159,11 +159,19 @@ fun TimetableScreen(
     // 设置里关掉「首页显示考试」则完全不加载。
     // 读取涉及偏好 + Keystore 解密 + JSON，异步化避免落在首帧组合期（v1.6 P0-2）；
     // 未就绪前为 null，考试叠加晚一拍出现，不影响课程网格首帧。
+    // 异步读取是否已经结束（没有考试缓存时结果也是 null，不能用 != null 判断加载完成）
+    var examLoaded by remember(settings.showExamsOnHome) {
+        mutableStateOf(!settings.showExamsOnHome)
+    }
     val examBundle by produceState<com.buguake.timetable.campus.exam.CampusExamBundle?>(null, settings.showExamsOnHome) {
-        if (!settings.showExamsOnHome) return@produceState
+        if (!settings.showExamsOnHome) {
+            examLoaded = true
+            return@produceState
+        }
         value = withContext(Dispatchers.IO) {
             com.buguake.timetable.campus.CampusStore.getInstance(context).loadExams()
         }
+        examLoaded = true
     }
     val examPairs = remember(examBundle, semesterStart, settings.showExamsOnHome) {
         if (semesterStart == null || !settings.showExamsOnHome) emptyList()
@@ -225,7 +233,7 @@ fun TimetableScreen(
     Column(modifier.fillMaxSize()) {
         // ---- 空状态：无课表数据时引导导入（首启引导；等考试异步读取完成后再判定，避免闪现） ----
         if (entries.isEmpty() && examEntries.isEmpty() && otherCourses.isEmpty() &&
-            (!settings.showExamsOnHome || examBundle != null)
+            (!settings.showExamsOnHome || examLoaded)
         ) {
             var shown by remember { mutableStateOf(false) }
             LaunchedEffect(Unit) { shown = true }
@@ -243,67 +251,13 @@ fun TimetableScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                        .padding(horizontal = 16.dp)
+                        .padding(top = 8.dp, bottom = 104.dp),
                 ) {
-                    StickerCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        shadowOffset = 4.dp,
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.fillMaxWidth().padding(22.dp),
-                        ) {
-                            val (tileBg, tileFg) = coursePaletteColors(0)
-                            StickerIconTile(
-                                icon = SketchCalendar,
-                                containerColor = tileBg,
-                                contentColor = tileFg,
-                                size = 64.dp,
-                            )
-                            Spacer(Modifier.height(14.dp))
-                            Text(
-                                "欢迎使用不挂科课表",
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Spacer(Modifier.height(14.dp))
-                            Text(
-                                "选学校 → 登录教务 → 一键导入",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Spacer(Modifier.height(18.dp))
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                StaggerIn(0) { GuideStep(1, "选择学校") }
-                                StaggerIn(1) { GuideStep(2, "登录教务系统") }
-                                StaggerIn(2) { GuideStep(3, "点击执行导入") }
-                            }
-                            Spacer(Modifier.height(20.dp))
-                            StaggerIn(3) {
-                                StickerButton(
-                                    text = "导入课表",
-                                    onClick = onImportClick,
-                                    icon = SketchSend,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
-                            Spacer(Modifier.height(10.dp))
-                            StaggerIn(4) {
-                                StickerButton(
-                                    text = "手动添加课程",
-                                    onClick = onAddClick,
-                                    icon = SketchAdd,
-                                    variant = StickerButtonVariant.Secondary,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
-                            Spacer(Modifier.height(14.dp))
-                        }
-                    }
+                    com.buguake.timetable.ui.onboarding.FirstRunGuideCard(
+                        onImportClick = onImportClick,
+                        onAddClick = onAddClick,
+                    )
                 }
             }
             return@Column
@@ -808,33 +762,3 @@ private fun weekDateRangeLabel(start: LocalDate?, week: Int): String {
 /** 轴角落月份：跟随展示中的周（开学前回退到今天所在月）。 */
 private fun cornerMonth(start: LocalDate?, week: Int, today: LocalDate): Int =
     start?.let { WeekCalculator.mondayOfWeek(it, week).monthValue } ?: today.monthValue
-
-/** 首启引导步骤行：贴纸编号徽章 + 单行标题。 */
-@Composable
-private fun GuideStep(number: Int, title: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier
-                .size(30.dp)
-                .stickerShadow(CircleShape, offsetDp = 1.5f, inkColor = stickerShadowColor())
-                .clip(CircleShape)
-                .background(Highlight)
-                .border(1.5.dp, stickerBorderColor(), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                "$number",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                color = Ink,
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        Text(
-            title,
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-    }
-}

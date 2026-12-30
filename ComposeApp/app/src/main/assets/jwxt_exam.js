@@ -161,7 +161,7 @@
     window.__campusExam = {
         start: function () {
             if (!looksLikeJwxt()) {
-                post({ ok: false, msg: '请先登录教务系统，再点「读取本页考试」' });
+                post({ ok: false, msg: '请先在页面中登录教务系统，再点「读取考试安排」' });
                 return;
             }
             if (!isExamPage()) {

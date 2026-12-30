@@ -138,7 +138,7 @@ private fun ExamEmptyState(onOpenSettings: () -> Unit) {
     CampusEmptyState(
         icon = SketchCalendar,
         title = "还没有考试数据",
-        hint = "在考试设置中登录教务后读取",
+        hint = "在考试设置中选择学校并登录正方教务，读取考试时间与考场",
         actionLabel = "去设置",
         onAction = onOpenSettings,
     )

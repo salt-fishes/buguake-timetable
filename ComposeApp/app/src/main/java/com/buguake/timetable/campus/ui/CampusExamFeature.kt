@@ -101,6 +101,11 @@ fun CampusExamFeature(
                     entryUrl = it
                     // 入口变更后作废上次查询页地址，避免下次打开上一所学校的页面
                     store.examQueryUrl = ""
+                    // 清空网址时一并清掉旧学校名，避免设置页仍显示上一所学校
+                    if (it.isBlank()) {
+                        store.examEntryName = ""
+                        entryName = ""
+                    }
                 },
                 onRead = { step = ExamStep.Import },
                 onCleared = { bundle = null },
@@ -119,9 +124,12 @@ fun CampusExamFeature(
                     store.examEntryUrl = url
                     entryUrl = url
                     if (url.isBlank()) {
-                        showSnackbar("该校索引里没有正方教务入口，请在下一页的地址栏手动输入")
+                        showSnackbar("该校索引里没有正方教务入口，请在设置中手动填写网址")
+                    } else {
+                        showSnackbar("已选择「${school.name}」，点击「读取考试安排」开始读取")
                     }
-                    step = ExamStep.Import
+                    // 选校后回到设置页确认入口，再点「读取考试安排」进入教务登录
+                    step = ExamStep.Settings
                 },
                 onRefresh = { scope.launch { refreshIndex(force = true) } },
                 onBack = { step = ExamStep.Settings },
@@ -131,7 +139,6 @@ fun CampusExamFeature(
             )
 
             ExamStep.Import -> CampusExamImportScreen(
-                title = store.examEntryName.ifBlank { "教务系统" },
                 startUrl = store.examQueryUrl.ifBlank { store.examEntryUrl },
                 showSnackbar = showSnackbar,
                 onSaved = { saved, pageUrl ->
@@ -141,6 +148,11 @@ fun CampusExamFeature(
                     step = ExamStep.List
                 },
                 onBack = { step = ExamStep.Settings },
+                onUrlEdited = { url ->
+                    store.examEntryUrl = url
+                    entryUrl = url
+                    store.examQueryUrl = ""
+                },
             )
         }
     }

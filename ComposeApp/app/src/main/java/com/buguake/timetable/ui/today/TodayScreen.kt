@@ -50,7 +50,6 @@ import com.buguake.timetable.ui.theme.AppMotion
 import com.buguake.timetable.ui.theme.RollingNumber
 import com.buguake.timetable.ui.theme.SketchAdd
 import com.buguake.timetable.ui.theme.SketchCalendar
-import com.buguake.timetable.ui.theme.SketchSend
 import com.buguake.timetable.ui.theme.StickerBadge
 import com.buguake.timetable.ui.theme.StickerButton
 import com.buguake.timetable.ui.theme.StickerButtonVariant
@@ -136,7 +135,10 @@ fun TodayScreen(
                     enter = fadeIn(AppMotion.effects()) +
                         slideInVertically(AppMotion.spatial()) { it / 10 },
                 ) {
-                    NoTimetableCard(onImportClick = onImportClick, onAddClick = onAddClick)
+                    com.buguake.timetable.ui.onboarding.FirstRunGuideCard(
+                        onImportClick = onImportClick,
+                        onAddClick = onAddClick,
+                    )
                 }
             }
             todayEntries.isEmpty() -> item {
@@ -249,53 +251,6 @@ fun TodayScreen(
                     )
                 }
             }
-        }
-    }
-}
-
-/** 首次无课表：引导导入教务课表或手动添加第一门课。 */
-@Composable
-private fun NoTimetableCard(
-    onImportClick: () -> Unit,
-    onAddClick: () -> Unit,
-) {
-    StickerCard(
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-        shadowOffset = 4.dp,
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-            val (tileBg, tileFg) = courseBlockColors(0, dark)
-            StickerIconTile(
-                icon = SketchCalendar,
-                containerColor = tileBg,
-                contentColor = tileFg,
-                size = 62.dp,
-            )
-            Spacer(Modifier.height(14.dp))
-            Text(
-                "还没有课表",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-            )
-            Spacer(Modifier.height(16.dp))
-            StickerButton(
-                text = "导入课表",
-                onClick = onImportClick,
-                icon = SketchSend,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(10.dp))
-            StickerButton(
-                text = "手动添加课程",
-                onClick = onAddClick,
-                icon = SketchAdd,
-                variant = StickerButtonVariant.Secondary,
-                modifier = Modifier.fillMaxWidth(),
-            )
         }
     }
 }

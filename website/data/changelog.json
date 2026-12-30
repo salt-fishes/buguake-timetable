@@ -1,17 +1,37 @@
 {
   "versions": [
     {
+      "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.8.7",
+      "date": "2026-12-30",
+      "version": "1.8.7",
+      "source": "release",
+      "items": [
+        "优化｜首启空状态升级为完整新手教程：课表页与今日页统一展示 3 步导入说明、手动添加兜底提示和导入后使用提示",
+        "优化｜考试导入页重做：顶栏收纳「修改网址 / 清除登录」，网址栏默认收起，补齐未打开页面、加载中、状态提示与主操作区",
+        "优化｜考试设置页重新分区：教务入口、读取考试安排、同步与导出、数据管理，操作顺序更清晰",
+        "优化｜读取考试时的学年/学期选择改为贴纸标签流式选择，并显示将读取的范围",
+        "修复｜修复未缓存考试时首启空状态被考试异步读取判断误隐藏的问题",
+        "修复｜修复选校后直接跳入导入页、设置页无法确认入口的问题；选校后回到考试设置再开始读取",
+        "修复｜修复在导入页修改网址后设置页地址不同步的问题",
+        "修复｜修复取消学期选择后状态提示未复位、网址格式错误无提示的问题",
+        "技术｜考试入口网址统一规范化与校验，清空网址时同步清除旧学校名",
+        "技术｜日历同步/清空增加处理中状态，避免重复点击"
+      ]
+    },
+    {
+      "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.8.6",
+      "date": "2026-12-30",
       "version": "1.8.6",
       "source": "release",
       "items": [
         "优化｜首页上课三角形仅在当前时刻确实有课程进行时显示",
         "优化｜课间休息、当天无课或课程结束后不再显示三角形标记",
         "修复｜修复首页时间三角形在课间和无课时仍贴在今日列边缘显示的问题"
-      ],
-      "date": "2026-12-30",
-      "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.8.6"
+      ]
     },
     {
+      "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.8.5",
+      "date": "2026-12-30",
       "version": "1.8.5",
       "source": "release",
       "items": [
@@ -22,11 +42,11 @@
         "修复｜修复其他课程复用正课配色样式导致视觉混淆的问题",
         "技术｜其他课程新增结构化周次存储，兼容旧数据周次文本回退解析",
         "技术｜数据库升级至第 9 版并自动迁移其他课程周次列"
-      ],
-      "date": "2026-12-30",
-      "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.8.5"
+      ]
     },
     {
+      "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.8.4",
+      "date": "2026-12-30",
       "version": "1.8.4",
       "source": "release",
       "items": [
@@ -60,11 +80,11 @@
         "技术｜课程提醒改为扫描至学期末并按目标课程校验的链式调度",
         "技术｜精确闹钟不可用时自动降级近似闹钟，权限变化后自动重排",
         "技术｜新增课程提醒计划器单元测试，覆盖同时间多课与迟到窗口"
-      ],
-      "date": "2026-12-30",
-      "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.8.4"
+      ]
     },
     {
+      "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.8.3",
+      "date": "2026-12-30",
       "version": "1.8.3",
       "source": "release",
       "items": [
@@ -73,11 +93,11 @@
         "优化｜首页同一周既有课程又有考试时时间轴保持作息时间，仅纯考试周显示考试时间",
         "修复｜修复课程数量超过 12 门时导入卡在保存中且课程未写入的问题",
         "修复｜修复导入完成后切换到已有课表时闪退、无法覆盖已有课表的问题"
-      ],
-      "date": "2026-12-30",
-      "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.8.3"
+      ]
     },
     {
+      "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.8.2",
+      "date": "2026-12-29",
       "version": "1.8.2",
       "source": "release",
       "items": [
@@ -85,11 +105,11 @@
         "优化｜教务导入的确认、输入与单选回调弹窗改为贴纸风，与整体界面统一",
         "优化｜输入校验失败改为在弹窗内提示，修改内容后自动清除错误",
         "优化｜单选列表未提供默认项时不再自动选中第一项，未选择前不可确定"
-      ],
-      "date": "2026-12-29",
-      "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.8.2"
+      ]
     },
     {
+      "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.8.1",
+      "date": "2026-12-28",
       "version": "1.8.1",
       "source": "release",
       "items": [
@@ -98,11 +118,11 @@
         "优化｜「新建课表 → 从教务网站导入」不再预先创建空课表，导入成功后再创建",
         "优化｜导入校验与拾光对齐：自定义时间与节次严格校验、导入清空备注与配色",
         "修复｜修复导入已有课表时闪退，覆盖写入改为单事务提交"
-      ],
-      "date": "2026-12-28",
-      "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.8.1"
+      ]
     },
     {
+      "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.8",
+      "date": "2026-12-28",
       "version": "1.8",
       "source": "release",
       "items": [
@@ -112,22 +132,22 @@
         "优化｜组合作息在今日页、课表、小组件、课前提醒与日历同步中按日期生效",
         "优化｜导入源官方预设切换到拾光新仓库，旧选择自动继承无需重选",
         "技术｜数据库升级以保存按日期生效的作息规则，升级保留原有课表数据"
-      ],
-      "date": "2026-12-28",
-      "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.8"
+      ]
     },
     {
+      "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.7.1",
+      "date": "2026-12-26",
       "version": "1.7.1",
       "source": "release",
       "items": [
         "优化｜显示周末时放大课程块字号：课程名约 12sp、教师与地点约 9.8sp，窄列更清晰",
         "优化｜显示周末时收紧课程块左右留白，类型符号后不再留空格，三字姓名不再被拆行",
         "优化｜单节课程块收紧行距，避免字号放大后底部文字被裁切"
-      ],
-      "date": "2026-12-26",
-      "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.7.1"
+      ]
     },
     {
+      "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.7",
+      "date": "2026-12-26",
       "version": "1.7",
       "source": "release",
       "items": [
@@ -149,11 +169,11 @@
         "技术｜适配 Android 16（API 37）与强制 edge-to-edge，系统栏透明并由页面内容避让",
         "技术｜导航外壳、覆盖页宿主、设计系统与数据层完成拆分重组，移除旧玻璃透底与废弃代码",
         "技术｜数据库结构与旧设置保持兼容，升级不丢数据；新增「安装未知应用」权限仅用于应用内更新"
-      ],
-      "date": "2026-12-26",
-      "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.7"
+      ]
     },
     {
+      "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.6.1",
+      "date": "2026-09-27",
       "version": "1.6.1",
       "source": "release",
       "items": [
@@ -167,11 +187,11 @@
         "修复自定义纸面背景「裁剪后无法保存」：系统裁剪缺少输出文件写权限（华为等机型必现），并加了应用内裁剪兜底",
         "跟随系统「动画时长缩放」：系统关掉动画后，应用内自定义动效一并瞬时完成",
         "修复今日页课程进度条会先冲过 100% 再回落的问题"
-      ],
-      "date": "2026-09-27",
-      "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.6.1"
+      ]
     },
     {
+      "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.6",
+      "date": "2026-09-26",
       "version": "1.6",
       "source": "release",
       "items": [
@@ -184,11 +204,11 @@
         "R8 代码压缩与资源收缩：APK 约 24MB 降至 2.5MB，冷启动更快",
         "修复暗色模式下深蓝文字与描边可读性问题",
         "隐私政策与说明文档全面更新（声明可对照源码核验）"
-      ],
-      "date": "2026-09-26",
-      "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.6"
+      ]
     },
     {
+      "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.5.1",
+      "date": "2026-09-19",
       "version": "1.5.1",
       "source": "release",
       "items": [
@@ -196,11 +216,11 @@
         "课表管理页新增「从教务导入」入口；新建课表弹窗的课程来源新增「从教务网站导入」，可先建表再直接进入导入流程，目标课表已预置无需重复选择",
         "导入页的目标课表选择弹窗改为「新建空白课表 / 已有课表」显式切换：新建后自动设为当前课表并提示结果，创建失败会显示具体原因",
         "执行导入时若内嵌浏览器还没打开教务页面，改为提示先打开并登录教务系统，不再静默无反应"
-      ],
-      "date": "2026-09-19",
-      "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.5.1"
+      ]
     },
     {
+      "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.5",
+      "date": "2026-09-19",
       "version": "1.5",
       "source": "release",
       "items": [
@@ -214,11 +234,11 @@
         "内嵌浏览器补齐桌面模式文字自适应；切回手机模式复用系统原始 UA",
         "通用适配器新增顶栏网址输入：没有默认入口时直接进入输入态，标题栏显示教务页标题，随时可改教务网址",
         "启动速度优化：偏好首读、玻璃背景图解码、首页考试数据读取移出主线程，缓解冷启动卡顿"
-      ],
-      "date": "2026-09-19",
-      "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.5"
+      ]
     },
     {
+      "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.4",
+      "date": "2026-09-12",
       "version": "1.4",
       "source": "release",
       "items": [
@@ -231,11 +251,11 @@
         "考试安排合并进首页课表、门锁手动同步、作息表预设、系统原生背景裁剪、黑夜模式启动图标更新",
         "关于页更新记录改为默认收起",
         "**安装**：下载下方 APK（需 Android 8.0+）"
-      ],
-      "date": "2026-09-12",
-      "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.4"
+      ]
     },
     {
+      "url": null,
+      "date": null,
       "version": "1.3",
       "source": "about",
       "items": [
@@ -247,21 +267,21 @@
         "背景图改走系统原生裁剪；换图自动清理旧背景并即时刷新；内置渐变背景改为曲线边缘光",
         "门锁改为手动同步，进页面不再自动刷新",
         "小组件 2×4 改为 4×2 双栏：左栏今天、右栏明天"
-      ],
-      "date": null,
-      "url": null
+      ]
     },
     {
+      "url": null,
+      "date": null,
       "version": "1.2",
       "source": "about",
       "items": [
         "考试安排上线：应用内登录正方教务，自动读取考试时间 / 考场 / 座位号，支持列表与周次视图、写入日历与导出",
         "多课表绑定小组件：每个桌面小组件可绑定不同课表"
-      ],
-      "date": null,
-      "url": null
+      ]
     },
     {
+      "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.1",
+      "date": "2026-09-11",
       "version": "1.1",
       "source": "release",
       "items": [
@@ -274,11 +294,11 @@
         "教务导入适配生态致谢与贡献指引写入 README 与应用内关于页",
         "安装包：`app-release.apk`（`com.buguake.timetable` v1.1 / versionCode 3，Android 8.0+，arm64-v8a），",
         "已使用本应用专属证书签名。完整变更见仓库提交记录与 `docs/privacy-compliance.md`。"
-      ],
-      "date": "2026-09-11",
-      "url": "https://github.com/salt-fishes/buguake-timetable/releases/tag/v1.1"
+      ]
     },
     {
+      "url": null,
+      "date": null,
       "version": "1.0",
       "source": "about",
       "items": [
@@ -286,21 +306,19 @@
         "新增「数据详情」页：展示登录后获取的账号 / 学校 / 门锁数据，默认脱敏",
         "底部导航「校园」换用学校图标；关于页新增手动「检查更新」",
         "隐私政策与联网说明按实际行为重新校正"
-      ],
-      "date": null,
-      "url": null
+      ]
     },
     {
+      "url": null,
+      "date": null,
       "version": "0.1.0",
       "source": "about",
       "items": [
         "教务网页导入上线（基于拾光开源适配生态）；校园页上线云莓宿舍蓝牙开门",
         "多课表 / 周视图 / 小组件 / 提醒 / 日历同步 / 课表对比；液态玻璃界面风格"
-      ],
-      "date": null,
-      "url": null
+      ]
     }
   ],
-  "latest": "1.8.6",
-  "generatedAt": "2026-12-30T16:53:00Z"
+  "generatedAt": "2026-12-30T17:21:37Z",
+  "latest": "1.8.7"
 }

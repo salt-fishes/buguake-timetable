@@ -39,7 +39,9 @@ import com.buguake.timetable.ui.theme.StickerCard
 import com.buguake.timetable.ui.theme.StickerIconTile
 import com.buguake.timetable.ui.theme.StickerSectionCard
 import com.buguake.timetable.ui.theme.StickerSectionHeader
+import com.buguake.timetable.ui.SystemPrompt
 import com.buguake.timetable.ui.theme.coursePaletteColors
+import com.buguake.timetable.ui.theme.pageSurfaceColor
 
 /** 一条「标题 + 说明」的隐私条款条目。 */
 private data class PrivacyPoint(val title: String, val body: String)
@@ -237,13 +239,15 @@ fun PrivacyPage(
             context.startActivity(
                 Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
+        }.onFailure {
+            SystemPrompt.toast(context, "无法打开链接")
         }
     }
 
     Column(
         Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surface),
+            .background(pageSurfaceColor()),
     ) {
         PageTopBar(title = "隐私政策", onBack = onBack, statusBarPadding = true)
         Column(
@@ -263,8 +267,8 @@ fun PrivacyPage(
             StickerSectionHeader("联网行为")
             StickerSectionCard {
                 Text(
-                    "联网仅用于以下六件事，App 自身没有账号或数据服务，所有请求均由你的手机直连对应服务方：",
-                    style = MaterialTheme.typography.bodySmall,
+                    "联网仅用于以下事项，所有请求均由你的手机直连对应服务方：",
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(10.dp))
@@ -280,8 +284,8 @@ fun PrivacyPage(
             StickerSectionHeader("权限说明")
             StickerSectionCard(contentPadding = PaddingValues(vertical = 2.dp)) {
                 Text(
-                    "以下权限与 AndroidManifest.xml 一一对应（无清单外权限）：",
-                    style = MaterialTheme.typography.bodySmall,
+                    "本应用仅申请以下权限：",
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                 )
@@ -295,28 +299,7 @@ fun PrivacyPage(
             StickerSectionCard { PrivacyPointList(STORAGE_POINTS) }
 
             StickerSectionHeader("校园功能说明")
-            StickerSectionCard {
-                CAMPUS_POINTS.forEachIndexed { index, point ->
-                    if (index > 0) {
-                        Spacer(Modifier.height(12.dp))
-                        PrivacyDivider()
-                        Spacer(Modifier.height(12.dp))
-                    }
-                    Column {
-                        Text(
-                            point.title,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            point.body,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 4.dp),
-                        )
-                    }
-                }
-            }
+            StickerSectionCard { PrivacyPointList(CAMPUS_POINTS) }
 
             StickerSectionHeader("第三方内容与未成年人")
             StickerSectionCard { PrivacyPointList(THIRD_PARTY_POINTS) }
@@ -337,7 +320,7 @@ fun PrivacyPage(
                     )
                     Text(
                         "本项目以 MIT 协议开源，本政策的每条数据与权限声明均可对照仓库源码核验；完整逐条对照表见 PRIVACY_POLICY.md「声明的可核验性」。",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 2.dp),
                     )
@@ -346,7 +329,7 @@ fun PrivacyPage(
 
             Text(
                 "版本 v1.7 · 更新日期 2026-12-27 · 与仓库 PRIVACY_POLICY.md、官网隐私政策内容一致",
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
@@ -370,29 +353,18 @@ private fun PrivacyHeroCard() {
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        "核心承诺",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
                         "不收集、不上传、不存储个人身份信息",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        "版本 v1.7 · 更新日期 2026-12-27",
-                        style = MaterialTheme.typography.labelSmall,
+                        "课表与设置只保存在本机；无广告、无统计埋点、无第三方上报 SDK。",
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 2.dp),
                     )
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            Text(
-                "本 App 自身不收集、不上传、不存储任何个人身份信息。课表与设置只保存在你的设备本地；无广告、无统计埋点、无第三方上报 SDK。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
             Spacer(Modifier.height(10.dp))
             val (greenBg, greenFg) = coursePaletteColors(4)
             val (orangeBg, orangeFg) = coursePaletteColors(2)
@@ -401,12 +373,6 @@ private fun PrivacyHeroCard() {
                 StickerBadge("无广告", containerColor = greenBg, contentColor = greenFg)
                 StickerBadge("无统计埋点", containerColor = orangeBg, contentColor = orangeFg)
             }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "在 App 内主动注册云莓账号或找回密码时，手机号、姓名与短信验证码由手机直接提交给云莓，App 不额外保存姓名与验证码。",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }
@@ -439,7 +405,7 @@ private fun PrivacyPointRow(point: PrivacyPoint) {
             )
             Text(
                 point.body,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 2.dp),
             )
@@ -459,12 +425,12 @@ private fun PrivacyNote(title: String, body: String) {
     ) {
         Text(
             title,
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.SemiBold,
         )
         Text(
             body,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 2.dp),
         )
@@ -488,7 +454,7 @@ private fun PermissionRow(item: PermissionEntry) {
         }
         Text(
             item.purpose,
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 2.dp),
         )
@@ -508,7 +474,7 @@ private fun PrivacyLinkRow(title: String, subtitle: String, onClick: () -> Unit)
             Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
             Text(
                 subtitle,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

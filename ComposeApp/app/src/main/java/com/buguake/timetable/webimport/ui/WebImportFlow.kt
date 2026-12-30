@@ -1,8 +1,9 @@
 package com.buguake.timetable.webimport.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -15,6 +16,8 @@ import com.buguake.timetable.ui.timetable.TimetableInfo
 import com.buguake.timetable.webimport.AdapterData
 import com.buguake.timetable.webimport.SchoolData
 import com.buguake.timetable.webimport.SchoolIndexStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /** 导入流程步骤：学校 → 适配器 → WebView（脚本取到后进入）。 */
@@ -43,6 +46,8 @@ fun WebImportFlow(
     defaultTotalWeeks: Int,
     suggestedTimetableName: String? = null,
     onClose: () -> Unit,
+    /** 进入适配器/浏览器步骤时为 true：外层覆盖页据此停用自身的侧滑返回。 */
+    onNestedStepChange: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -50,16 +55,31 @@ fun WebImportFlow(
 
     var step by remember { mutableStateOf<Step>(Step.School) }
     var index by remember { mutableStateOf(store.loadCached()) }
-    var loading by remember { mutableStateOf(index == null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    // 索引进度与适配器脚本下载进度分开，避免后台刷新索引时误挡适配器列表
+    var indexLoading by remember { mutableStateOf(index == null) }
+    var indexError by remember { mutableStateOf<String?>(null) }
+    var adapterLoading by remember { mutableStateOf(false) }
+    var adapterJob by remember { mutableStateOf<Job?>(null) }
+    var refreshToken by remember { mutableStateOf(0) }
 
-    suspend fun refreshIndex(force: Boolean) {
-        loading = true
-        error = null
-        store.refreshOrCached(force)
-            .onSuccess { index = it }
-            .onFailure { e -> error = e.message }
-        loading = false
+    fun launchRefresh(force: Boolean) {
+        val token = ++refreshToken
+        scope.launch {
+            indexLoading = true
+            indexError = null
+            try {
+                val result = store.refreshOrCached(force)
+                // 只采纳最后一次刷新请求的结果，避免旧请求覆盖新请求
+                if (token == refreshToken) {
+                    result.onSuccess { index = it }
+                        .onFailure { e ->
+                            if (e !is CancellationException) indexError = e.message
+                        }
+                }
+            } finally {
+                if (token == refreshToken) indexLoading = false
+            }
+        }
     }
 
     // 三级流程统一返回：浏览器 → 适配器 → 学校 → 关闭。
@@ -68,12 +88,21 @@ fun WebImportFlow(
     fun goBack() {
         when (val s = step) {
             Step.School -> onClose()
-            is Step.Adapter -> step = Step.School
+            is Step.Adapter -> {
+                // 取消在途的适配器脚本请求，防止返回后仍被带进浏览器页
+                adapterJob?.cancel()
+                adapterJob = null
+                adapterLoading = false
+                step = Step.School
+            }
             is Step.Browser -> step = Step.Adapter(s.school)
         }
     }
 
     BackHandler(enabled = step !is Step.Browser) { goBack() }
+
+    LaunchedEffect(step.depth()) { onNestedStepChange(step.depth() > 0) }
+    DisposableEffect(Unit) { onDispose { onNestedStepChange(false) } }
 
     // 选学校 → 选适配器 → 浏览器导入：统一走 PageStepHost（深度缩放 + 淡切 + 侧滑返回）
     PageStepHost(
@@ -86,51 +115,77 @@ fun WebImportFlow(
     ) { s ->
         when (s) {
             Step.School -> SchoolSelectionScreen(
-            index = index,
-            loading = loading,
-            error = error,
-            onSelectSchool = { step = Step.Adapter(it) },
-            onRefresh = { scope.launch { refreshIndex(force = true) } },
-            onBack = onClose,
-        )
+                index = index,
+                loading = indexLoading,
+                error = indexError,
+                onSelectSchool = {
+                    adapterJob?.cancel()
+                    adapterJob = null
+                    adapterLoading = false
+                    step = Step.Adapter(it)
+                },
+                onRefresh = { launchRefresh(force = true) },
+                onBack = onClose,
+            )
 
-        is Step.Adapter -> AdapterSelectionScreen(
-            school = s.school,
-            loading = loading,
-            onSelectAdapter = { adapter ->
-                scope.launch {
-                    loading = true
-                    store.adapterJs(s.school, adapter)
-                        .onSuccess { js ->
-                            loading = false
-                            step = Step.Browser(s.school, adapter, js)
+            is Step.Adapter -> AdapterSelectionScreen(
+                school = s.school,
+                loading = adapterLoading,
+                onSelectAdapter = { adapter ->
+                    if (!adapterLoading) {
+                        adapterJob?.cancel()
+                        val from = s
+                        adapterJob = scope.launch {
+                            adapterLoading = true
+                            try {
+                                val result = try {
+                                    store.adapterJs(s.school, adapter)
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    Result.failure(e)
+                                }
+                                result.onSuccess { js ->
+                                    // 返回/离开当前步骤后不再自动进入浏览器
+                                    if (step == from) {
+                                        step = Step.Browser(s.school, adapter, js)
+                                    }
+                                }.onFailure { e ->
+                                    if (e !is CancellationException) {
+                                        SystemPrompt.toast(context, "脚本获取失败，请检查网络后重试")
+                                    }
+                                }
+                            } finally {
+                                adapterLoading = false
+                            }
                         }
-                        .onFailure { e ->
-                            loading = false
-                            SystemPrompt.toast(context, "适配器脚本获取失败：${e.message}")
-                        }
-                }
-            },
-            onBack = { step = Step.School },
-        )
+                    }
+                },
+                onBack = { goBack() },
+            )
 
-        is Step.Browser -> ImportWebViewScreen(
-            school = s.school,
-            adapter = s.adapter,
-            jsContent = s.jsContent,
-            timetables = timetables,
-            defaultStartMillis = defaultStartMillis,
-            defaultTotalWeeks = defaultTotalWeeks,
-            suggestedTimetableName = suggestedTimetableName,
-            onFinished = onClose,
-            onBack = { step = Step.Adapter(s.school) },
-        )
+            is Step.Browser -> ImportWebViewScreen(
+                school = s.school,
+                adapter = s.adapter,
+                jsContent = s.jsContent,
+                timetables = timetables,
+                defaultStartMillis = defaultStartMillis,
+                defaultTotalWeeks = defaultTotalWeeks,
+                suggestedTimetableName = suggestedTimetableName,
+                onFinished = onClose,
+                onBack = {
+                    adapterJob?.cancel()
+                    adapterJob = null
+                    adapterLoading = false
+                    step = Step.Adapter(s.school)
+                },
+            )
         }
     }
 
     // 每次进入都后台刷新索引：有缓存先展示缓存，拿到新版本后自动替换；
     // 刷新失败时 refreshOrCached 静默回退缓存（此前只在无缓存时刷新，导致永远用旧索引）
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        refreshIndex(force = false)
+    LaunchedEffect(Unit) {
+        launchRefresh(force = false)
     }
 }

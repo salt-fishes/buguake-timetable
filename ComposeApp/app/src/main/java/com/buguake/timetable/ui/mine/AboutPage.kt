@@ -52,6 +52,7 @@ import com.buguake.timetable.data.UpdateInfo
 import com.buguake.timetable.ui.theme.Highlight
 import com.buguake.timetable.ui.theme.Ink
 import com.buguake.timetable.ui.theme.LaundryIcon
+import com.buguake.timetable.ui.SystemPrompt
 import com.buguake.timetable.ui.theme.PageTopBar
 import com.buguake.timetable.ui.theme.SketchCalendar
 import com.buguake.timetable.ui.theme.SketchChevronRight
@@ -65,6 +66,7 @@ import com.buguake.timetable.ui.theme.StickerCard
 import com.buguake.timetable.ui.theme.StickerDialog
 import com.buguake.timetable.ui.theme.StickerIconTile
 import com.buguake.timetable.ui.theme.coursePaletteColors
+import com.buguake.timetable.ui.theme.pageSurfaceColor
 import com.buguake.timetable.ui.theme.stickerBorderColor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -164,13 +166,15 @@ fun AboutPage(
     fun openUrl(url: String) {
         runCatching {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.onFailure {
+            SystemPrompt.toast(context, "无法打开链接")
         }
     }
 
     Column(
         Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surface),
+            .background(pageSurfaceColor()),
     ) {
         PageTopBar(title = "关于", onBack = onBack, statusBarPadding = true)
         Column(
@@ -200,18 +204,11 @@ fun AboutPage(
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
                     )
-                    Text(
-                        "选学校 · 登教务 · 一键导入课表",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.padding(top = 8.dp),
                     ) {
-                        StickerBadge("v$versionName")
                         val (greenBg, greenFg) = coursePaletteColors(4)
                         StickerBadge("免费开源", containerColor = greenBg, contentColor = greenFg)
                     }
@@ -225,13 +222,13 @@ fun AboutPage(
                     val (orangeBg, orangeFg) = coursePaletteColors(2)
                     val (greenBg, greenFg) = coursePaletteColors(4)
                     val (yellowBg, yellowFg) = coursePaletteColors(8)
-                    AboutFeatureRow(SketchSend, blueBg, blueFg, "教务网页导入", "选学校、登教务，一键导入课程与周次")
+                    AboutFeatureRow(SketchSend, blueBg, blueFg, "教务网页导入", "选学校、登教务，一键导入")
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    AboutFeatureRow(SketchLock, greenBg, greenFg, "宿舍蓝牙开门", "登录一次离线开门，可选指纹/面容验证")
+                    AboutFeatureRow(SketchLock, greenBg, greenFg, "宿舍蓝牙开门", "登录一次，离线开门")
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    AboutFeatureRow(LaundryIcon, orangeBg, orangeFg, "洗衣房空闲查询", "只读查看空闲设备，一键跳转开洗")
+                    AboutFeatureRow(LaundryIcon, orangeBg, orangeFg, "洗衣房空闲查询", "查看空闲设备，一键跳转开洗")
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    AboutFeatureRow(SketchCalendar, yellowBg, yellowFg, "课表与提醒", "周视图、今日页、桌面小组件与课前提醒")
+                    AboutFeatureRow(SketchCalendar, yellowBg, yellowFg, "课表与提醒", "周视图、今日页、小组件、课前提醒")
                 }
             }
 
@@ -248,8 +245,8 @@ fun AboutPage(
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            "从官网更新源检查新版本，仅支持 Android 8.0+",
-                            style = MaterialTheme.typography.labelSmall,
+                            "仅支持 Android 8.0+",
+                            style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 2.dp),
                         )
@@ -279,15 +276,15 @@ fun AboutPage(
 
             Text(
                 "本应用与云莓智能、顺水平台及各高校教务系统无官方关联；使用产生的后果由使用者自行承担。",
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
             Text(
                 "MIT License · 感谢拾光课程表生态与所有适配贡献者",
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 0.dp),
+                modifier = Modifier.padding(horizontal = 4.dp),
             )
         }
     }
@@ -365,7 +362,7 @@ private fun AboutFeatureRow(
             Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
             Text(
                 subtitle,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,

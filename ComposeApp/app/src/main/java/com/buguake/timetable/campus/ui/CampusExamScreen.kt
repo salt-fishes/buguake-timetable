@@ -69,10 +69,10 @@ fun CampusExamScreen(
             },
         )
 
-        if (bundle != null) {
+        if (bundle != null && exams.isNotEmpty()) {
             Text(
                 summary(bundle),
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
             )
@@ -138,8 +138,8 @@ private fun ExamEmptyState(onOpenSettings: () -> Unit) {
     CampusEmptyState(
         icon = SketchCalendar,
         title = "还没有考试数据",
-        hint = "登录教务后读取考试时间与考场",
-        actionLabel = "去读取",
+        hint = "在考试设置中登录教务后读取",
+        actionLabel = "去设置",
         onAction = onOpenSettings,
     )
 }
@@ -151,6 +151,7 @@ private fun ExamListView(exams: List<CampusExam>, modifier: Modifier = Modifier)
     val grouped = exams.groupBy { it.termText.ifBlank { "未标注学期" } }
         .toList()
         .sortedByDescending { (term, _) -> term }
+    var detail by remember { mutableStateOf<CampusExam?>(null) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -159,10 +160,16 @@ private fun ExamListView(exams: List<CampusExam>, modifier: Modifier = Modifier)
         grouped.forEach { (term, list) ->
             item(key = "head-$term") { ExamSectionTitle(term) }
             items(list.sortedBy { it.startAt }, key = { it.courseCode + it.timeText + it.seat }) { e ->
-                ExamCard(e, past = e.hasTime && e.startAt < now, modifier = Modifier.animateItem())
+                ExamCard(
+                    e,
+                    past = e.hasTime && e.startAt < now,
+                    modifier = Modifier.animateItem(),
+                    onClick = { detail = e },
+                )
             }
         }
     }
+    detail?.let { e -> ExamDetailDialog(e) { detail = null } }
 }
 
 @Composable
@@ -176,7 +183,12 @@ private fun ExamSectionTitle(text: String) {
 }
 
 @Composable
-internal fun ExamCard(e: CampusExam, past: Boolean = false, modifier: Modifier = Modifier) {
+internal fun ExamCard(
+    e: CampusExam,
+    past: Boolean = false,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+) {
     // 已结束考试的置灰平滑过渡
     val pastAlpha by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (past) 0.6f else 1f,
@@ -196,6 +208,7 @@ internal fun ExamCard(e: CampusExam, past: Boolean = false, modifier: Modifier =
             .alpha(pastAlpha),
         containerColor = pastelBg,
         shadowOffset = 2.dp,
+        onClick = onClick,
     ) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -148,7 +148,9 @@ fun TimetableScreen(
     onOpenMoveCourse: () -> Unit = {},  // 打开按天调课页
     modifier: Modifier = Modifier,
 ) {
-    val today = remember { LocalDate.now() }
+    // 每分钟状态刷新一次：跨午夜后“今天”列与当前周自动跟上
+    com.buguake.timetable.ui.theme.rememberNowMinute()
+    val today = LocalDate.now()
     val semesterStart = settings.semesterStartDate
     val context = androidx.compose.ui.platform.LocalContext.current
     // 纸面受力（项 6）：仅课表页前台注册加速度计，默认关；离开页面自动注销
@@ -220,15 +222,11 @@ fun TimetableScreen(
     // 一日节数由设置决定（作息页可调），网格按此渲染
     val maxSection = settings.sectionsPerDay
 
-    LaunchedEffect(Unit) {
-        if (!settings.showWeekend && today.dayOfWeek.value >= 6) {
-            onShowSnackbar("今天是周末，已显示本周一")
-        }
-    }
-
     Column(modifier.fillMaxSize()) {
-        // ---- 空状态：无课表数据时引导导入（首启引导） ----
-        if (entries.isEmpty() && examEntries.isEmpty() && otherCourses.isEmpty()) {
+        // ---- 空状态：无课表数据时引导导入（首启引导；等考试异步读取完成后再判定，避免闪现） ----
+        if (entries.isEmpty() && examEntries.isEmpty() && otherCourses.isEmpty() &&
+            (!settings.showExamsOnHome || examBundle != null)
+        ) {
             var shown by remember { mutableStateOf(false) }
             LaunchedEffect(Unit) { shown = true }
             androidx.compose.animation.AnimatedVisibility(
@@ -269,26 +267,20 @@ fun TimetableScreen(
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
-                            Spacer(Modifier.height(4.dp))
+                            Spacer(Modifier.height(14.dp))
                             Text(
-                                "选择学校，登录教务，一键导入课表",
+                                "选学校 → 登录教务 → 一键导入",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Spacer(Modifier.height(18.dp))
                             Column(
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                StaggerIn(0) {
-                                    GuideStep(1, "在「我的」页选择你的学校", "或点下方直接导入，从学校列表开始")
-                                }
-                                StaggerIn(1) {
-                                    GuideStep(2, "在内嵌浏览器登录教务系统", "账号密码只在浏览器会话内，App 不读取")
-                                }
-                                StaggerIn(2) {
-                                    GuideStep(3, "点击执行导入", "课程、周次、地点自动落位")
-                                }
+                                StaggerIn(0) { GuideStep(1, "选择学校") }
+                                StaggerIn(1) { GuideStep(2, "登录教务系统") }
+                                StaggerIn(2) { GuideStep(3, "点击执行导入") }
                             }
                             Spacer(Modifier.height(20.dp))
                             StaggerIn(3) {
@@ -309,14 +301,7 @@ fun TimetableScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }
-                            Spacer(Modifier.height(12.dp))
-                            StaggerIn(5) {
-                                Text(
-                                    "教务网页导入已上线，更多学校持续适配中",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                            Spacer(Modifier.height(14.dp))
                         }
                     }
                 }
@@ -388,7 +373,7 @@ fun TimetableScreen(
                             }
                             else -> weekDateRangeLabel(settings.semesterStartDate, selectedWeek)
                         },
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 1.dp),
                     )
@@ -449,17 +434,7 @@ fun TimetableScreen(
                     Icon(
                         SketchAdd,
                         contentDescription = "新增课程",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                IconButton(onClick = {
-                    // 周数滑杆 + 课表切换面板（原"回到本周"职能并入面板）
-                    showWeekPicker = true
-                }) {
-                    Icon(
-                        SketchCalendar,
-                        contentDescription = "周数与课表",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = MaterialTheme.colorScheme.primary,
                     )
                 }
             }
@@ -670,13 +645,16 @@ fun TimetableScreen(
                 modifier = Modifier.padding(bottom = 24.dp),
             ) {
                 items(timetables, key = { it.timetable.id }) { info ->
+                    val isActive = info.timetable.id == settings.timetableId
                     TimetableCard(
                         info = info,
-                        active = info.timetable.id == settings.timetableId,
+                        active = isActive,
                         maxSection = maxSection,
                         onClick = {
-                            onSwitchTimetable(info.timetable.id)
-                            showWeekPicker = false
+                            if (!isActive) {
+                                onSwitchTimetable(info.timetable.id)
+                                showWeekPicker = false
+                            }
                         },
                     )
                 }
@@ -826,9 +804,9 @@ private fun weekDateRangeLabel(start: LocalDate?, week: Int): String {
 private fun cornerMonth(start: LocalDate?, week: Int, today: LocalDate): Int =
     start?.let { WeekCalculator.mondayOfWeek(it, week).monthValue } ?: today.monthValue
 
-/** 首启引导步骤行：贴纸编号徽章 + 标题/说明。 */
+/** 首启引导步骤行：贴纸编号徽章 + 单行标题。 */
 @Composable
-private fun GuideStep(number: Int, title: String, detail: String) {
+private fun GuideStep(number: Int, title: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier
@@ -847,18 +825,11 @@ private fun GuideStep(number: Int, title: String, detail: String) {
             )
         }
         Spacer(Modifier.width(12.dp))
-        Column {
-            Text(
-                title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                detail,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        Text(
+            title,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
     }
 }

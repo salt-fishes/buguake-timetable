@@ -91,13 +91,7 @@ private fun CampusHome(onOpen: (String) -> Unit) {
             "校园",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-        Text(
-            "宿舍开门 · 考试安排 · 洗衣房",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 2.dp, bottom = 14.dp),
+            modifier = Modifier.padding(top = 8.dp, bottom = 14.dp),
         )
 
         CAMPUS_FEATURES.forEachIndexed { index, f ->
@@ -143,7 +137,7 @@ private fun CampusEntryCard(feature: CampusFeature, index: Int, onClick: () -> U
                 )
                 Text(
                     feature.subtitle,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 1.dp),
                 )

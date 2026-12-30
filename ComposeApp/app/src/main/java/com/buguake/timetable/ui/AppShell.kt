@@ -12,6 +12,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
@@ -24,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
@@ -67,6 +69,7 @@ import com.buguake.timetable.ui.today.TodayScreen
 import com.buguake.timetable.widget.ScheduleWidgetProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -104,6 +107,14 @@ fun AppRoot() {
     val otherCourses by settingsRepo.activeTimetableIdFlow
         .flatMapLatest { scheduleRepo.observeOtherCourses(it) }
         .collectAsState(initial = emptyList())
+    // 本地数据首帧读盘完成前先显示加载态，避免课表页/今日页闪现「空课表」引导
+    val dataLoadedFlow = remember {
+        combine(
+            settingsRepo.activeTimetableIdFlow.flatMapLatest { scheduleRepo.observeAllEntries(it) },
+            settingsRepo.activeTimetableIdFlow.flatMapLatest { scheduleRepo.observeOtherCourses(it) },
+        ) { _, _ -> true }
+    }
+    val dataLoaded by dataLoadedFlow.collectAsState(initial = false)
     val timetables by scheduleRepo.observeTimetables().collectAsState(initial = emptyList())
     val courseCounts by scheduleRepo.observeCourseCounts().collectAsState(initial = emptyList())
     val timetableInfos = remember(timetables, courseCounts) {
@@ -165,6 +176,10 @@ fun AppRoot() {
     // BackHandler，会优先消费返回。
     BackHandler(enabled = shell.overlayShown) {
         shell.closeOverlay()
+    }
+    // 非课表 Tab 返回时先回到课表首页，再按一次才退出
+    BackHandler(enabled = !shell.overlayShown && shell.tab != AppTab.Timetable) {
+        shell.tab = AppTab.Timetable
     }
 
     // ---- 深色模式解析 ----
@@ -236,7 +251,11 @@ fun AppRoot() {
                                 // 内容区不再避让底部悬浮岛：只保留顶部 padding，内容通到屏幕底、从岛下方穿过
                                 modifier = Modifier.padding(top = padding.calculateTopPadding()),
                             ) { page ->
-                                when (page) {
+                                if (!dataLoaded) {
+                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                        CircularProgressIndicator()
+                                    }
+                                } else when (page) {
                                     AppTab.Timetable -> TimetableScreen(
                                         entries = entries,
                                         otherCourses = otherCourses,

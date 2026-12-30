@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -152,6 +153,9 @@ private fun ColorDisc(
     val hue = hsv[0]
     val saturation = hsv[1]
     val value = hsv[2]
+    // 手势协程只启动一次：通过 updated state 读取最新明度与回调，避免拖动时写回旧值
+    val currentValue by rememberUpdatedState(value)
+    val currentOnChange by rememberUpdatedState(onChange)
     var size by remember { mutableStateOf(IntSize.Zero) }
     val discSize = 164.dp
 
@@ -200,7 +204,7 @@ private fun ColorDisc(
                             val angle = (
                                 Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat() + 360f
                                 ) % 360f
-                            onChange(hsvToColor(angle, dist, value))
+                            currentOnChange(hsvToColor(angle, dist, currentValue))
                         }
                         awaitEachGesture {
                             val down = awaitFirstDown()

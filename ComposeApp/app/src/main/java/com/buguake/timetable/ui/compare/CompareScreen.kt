@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -47,11 +48,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.buguake.timetable.data.EntryWithCourse
 import com.buguake.timetable.data.WEEKDAY_SHORT_NAMES
+import com.buguake.timetable.ui.SystemPrompt
 import com.buguake.timetable.ui.theme.Haptics
 
 
@@ -89,7 +94,10 @@ fun CompareScreen(
     onPickImage: () -> Unit,
     onDeleteCompare: (Long) -> Unit,
     onBack: () -> Unit,
+    recognizing: Boolean = false,
 ) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     var selected by rememberSaveable {
         mutableStateOf(compareTimetables.map { "photo:${it.id}" }.toSet())
     }
@@ -99,14 +107,17 @@ fun CompareScreen(
     var loading by remember { mutableStateOf(false) }
     // 图片课表删除确认
     var pendingDelete by remember { mutableStateOf<CompareTimetable?>(null) }
+    // 只对新增图片课表自动勾选；用户手动取消的旧图片课表保持取消
+    var knownPhotoIds by remember { mutableStateOf(compareTimetables.map { it.id }.toSet()) }
 
     val selectedDb = timetables.filter { "db:${it.timetable.id}" in selected }
 
-    // 新识别的图片课表自动加入对比；已删除的图片课表从选中集合清理；数据库课表勾选保持不变
     LaunchedEffect(compareTimetables) {
-        val photoKeys = compareTimetables.map { "photo:${it.id}" }.toSet()
-        val dbKeys = selected.filter { it.startsWith("db:") }.toSet()
-        val next = dbKeys + photoKeys
+        val currentIds = compareTimetables.map { it.id }.toSet()
+        val added = currentIds - knownPhotoIds
+        val removedKeys = (knownPhotoIds - currentIds).map { "photo:$it" }.toSet()
+        knownPhotoIds = currentIds
+        val next = (selected - removedKeys) + added.map { "photo:$it" }
         if (next != selected) selected = next
     }
 
@@ -128,75 +139,85 @@ fun CompareScreen(
             .background(pageSurfaceColor()),
     ) {
         PageTopBar(
-            title = "课表对比（实验性）",
+            title = "课表对比",
             onBack = onBack,
             statusBarPadding = true,
             actions = {
-                TextButton(onClick = onPickImage) { Text("从图片添加") }
+                TextButton(onClick = onPickImage, enabled = !recognizing) {
+                    Text(if (recognizing) "识别中…" else "添加图片")
+                }
             },
         )
+        if (recognizing) {
+            StickerCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), shadowOffset = 2.dp) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Text("正在识别截图，请稍候…", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
         Column(
             Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
-                .padding(bottom = 104.dp),
+                .padding(bottom = 32.dp),
         ) {
-            Text(
-                "勾选要对比的课表（数据库课表按周计入；图片课表按截图占用计入）",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(vertical = 6.dp),
-            )
-
             // ---- 数据库课表 ----
+            StickerSectionHeader("我的课表")
             timetables.forEach { info ->
                 val key = "db:${info.timetable.id}"
                 SourceRow(
                     title = info.timetable.name.ifBlank { "未命名" },
-                    subtitle = "数据库课表",
+                    subtitle = null,
                     checked = key in selected,
                     onToggle = { selected = if (key in selected) selected - key else selected + key },
                 )
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
             // ---- 图片对比课表 ----
-            compareTimetables.forEach { t ->
-                val key = "photo:${t.id}"
-                StickerCard(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), shadowOffset = 2.dp) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp),
-                    ) {
-                        Checkbox(
-                            checked = key in selected,
-                            onCheckedChange = {
-                                selected = if (key in selected) selected - key else selected + key
-                            },
-                        )
-                        Column(Modifier.weight(1f)) {
-                            Text(t.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                "图片识别 · ${t.blocks.size} 个占用块",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            if (compareTimetables.isNotEmpty()) {
+                StickerSectionHeader("图片课表")
+                compareTimetables.forEach { t ->
+                    val key = "photo:${t.id}"
+                    StickerCard(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), shadowOffset = 2.dp) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp),
+                        ) {
+                            Checkbox(
+                                checked = key in selected,
+                                onCheckedChange = {
+                                    selected = if (key in selected) selected - key else selected + key
+                                },
                             )
-                        }
-                        IconButton(onClick = { pendingDelete = t }) {
-                            Icon(
-                                SketchTrash,
-                                contentDescription = "删除 ${t.name}",
-                                tint = MaterialTheme.colorScheme.error,
-                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(t.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "${t.blocks.size} 个有课时段",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            IconButton(onClick = { pendingDelete = t }) {
+                                Icon(
+                                    SketchTrash,
+                                    contentDescription = "删除 ${t.name}",
+                                    tint = MaterialTheme.colorScheme.error,
+                                )
+                            }
                         }
                     }
                 }
             }
             if (timetables.isEmpty() && compareTimetables.isEmpty()) {
                 Text(
-                    "还没有可对比的课表：先导入课表，或点右上角「从图片添加」识别朋友的课表截图。",
+                    "还没有可对比的课表：先导入课表，或点右上角「添加图片」识别朋友的课表截图。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 16.dp),
@@ -205,28 +226,33 @@ fun CompareScreen(
 
             Spacer(Modifier.height(8.dp))
 
-            // ---- 周选择（仅影响数据库课表） ----
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            ) {
-                Text("对比周：", style = MaterialTheme.typography.labelLarge)
-                Spacer(Modifier.width(4.dp))
-                (1..maxOf(totalWeeks, defaultWeek).coerceAtLeast(1)).forEach { w ->
-                    StickerChip(
-                        label = "$w",
-                        selected = week == w,
-                        onClick = { week = w },
-                    )
+            // ---- 周选择（仅勾选了数据库课表时显示） ----
+            if (selectedDb.isNotEmpty()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                ) {
+                    Text("对比周：", style = MaterialTheme.typography.labelLarge)
+                    Spacer(Modifier.width(4.dp))
+                    (1..maxOf(totalWeeks, defaultWeek).coerceAtLeast(1)).forEach { w ->
+                        StickerChip(
+                            label = "$w",
+                            selected = week == w,
+                            onClick = { week = w },
+                        )
+                    }
                 }
+                Spacer(Modifier.height(12.dp))
             }
-
-            Spacer(Modifier.height(12.dp))
 
             // ---- 合并网格 ----
             if (selected.isNotEmpty()) {
                 Text(
-                    if (loading) "计算中…" else "共同空闲（以第 $week 周为例）",
+                    when {
+                        loading -> "计算中…"
+                        selectedDb.isNotEmpty() -> "共同空闲（第 $week 周）"
+                        else -> "共同空闲（图片课表）"
+                    },
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -315,23 +341,47 @@ fun CompareScreen(
                         }
                     }
                 }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "填色 = 有人有课（数字为人数）；「闲」 = 所选课表都空闲；「?」 = 图片课表未覆盖该天",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    LegendSwatch(busyBg, busyFg, "有课(数字=人数)")
+                    LegendSwatch(freeBg, freeFg, "空闲")
+                    LegendSwatch(
+                        MaterialTheme.colorScheme.surfaceContainerLow,
+                        MaterialTheme.colorScheme.onSurfaceVariant,
+                        "? 未覆盖",
+                    )
+                }
                 Spacer(Modifier.height(10.dp))
 
                 // ---- 最长共同空闲汇总 ----
                 val best = longestFreeSpans(cells)
                 if (best.isNotEmpty()) {
+                    val summary = "最长共同空闲：" + best.joinToString("；") { (day, len) ->
+                        "${WEEKDAY_SHORT_NAMES[day - 1]} 连续 $len 节"
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            summary,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = {
+                            clipboard.setText(AnnotatedString(summary))
+                            SystemPrompt.toast(context, "已复制对比结果")
+                        }) { Text("复制") }
+                    }
+                } else {
                     Text(
-                        "最长共同空闲：" + best.joinToString("；") { (day, len) ->
-                            "${WEEKDAY_SHORT_NAMES[day - 1]} 连续 $len 节"
-                        },
+                        "没有连续 2 节以上的共同空闲",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -359,7 +409,7 @@ private data class CellState(val occupiedBy: Int, val covered: Boolean)
 @Composable
 private fun SourceRow(
     title: String,
-    subtitle: String,
+    subtitle: String?,
     checked: Boolean,
     onToggle: () -> Unit,
 ) {
@@ -375,13 +425,31 @@ private fun SourceRow(
             Checkbox(checked = checked, onCheckedChange = { onToggle() })
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun LegendSwatch(bg: Color, fg: Color, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(
+            Modifier
+                .size(16.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(bg),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("·", style = MaterialTheme.typography.labelSmall, color = fg)
+        }
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

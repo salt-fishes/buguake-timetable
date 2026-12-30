@@ -154,7 +154,6 @@ fun CourseDetailSheet(
             onConfirm = {
                 confirmDelete = false
                 onDelete(entry)
-                onDismiss()
             },
         )
     }

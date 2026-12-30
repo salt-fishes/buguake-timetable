@@ -75,6 +75,8 @@ fun SectionTimePage(
     var timeDialogError by remember { mutableStateOf<String?>(null) }
     var showSavePreset by rememberSaveable { mutableStateOf(false) }
     var pendingDeletePreset by remember { mutableStateOf<String?>(null) }
+    var showApplyUniformConfirm by rememberSaveable { mutableStateOf(false) }
+    var showRestoreDefaultConfirm by rememberSaveable { mutableStateOf(false) }
     val activePresetName = remember(presets, settings.sectionTimes) {
         presets.firstOrNull { p ->
             runCatching {
@@ -83,13 +85,47 @@ fun SectionTimePage(
         }?.name
     }
     val context = androidx.compose.ui.platform.LocalContext.current
-    // 统一设置课程时间：起始 + 每节时长 + 节间休息
-    var uniformStart by remember {
+    // 统一设置课程时间：默认取当前作息的首节开始时间、首节时长与首节间休息
+    var uniformStart by remember(settings.sectionTimes) {
         mutableStateOf(settings.sectionTimes.firstOrNull()?.start ?: java.time.LocalTime.of(8, 0))
     }
-    var uniformDur by rememberSaveable { mutableIntStateOf(45) }
-    var uniformGap by rememberSaveable { mutableIntStateOf(10) }
+    var uniformDur by rememberSaveable {
+        mutableIntStateOf(
+            settings.sectionTimes.firstOrNull()?.let {
+                java.time.Duration.between(it.start, it.end).toMinutes().toInt()
+            } ?: 45
+        )
+    }
+    var uniformGap by rememberSaveable {
+        mutableIntStateOf(
+            if (settings.sectionTimes.size >= 2) {
+                java.time.Duration.between(
+                    settings.sectionTimes[0].end,
+                    settings.sectionTimes[1].start,
+                ).toMinutes().toInt().coerceAtLeast(0)
+            } else 10
+        )
+    }
     var pickingUniformStart by rememberSaveable { mutableStateOf(false) }
+
+    fun buildUniformTimes(): List<SectionTime> =
+        (1..settings.sectionsPerDay).map { s ->
+            val st = uniformStart.plusMinutes(((s - 1) * (uniformDur + uniformGap)).toLong())
+            SectionTime(s, st, st.plusMinutes(uniformDur.toLong()))
+        }
+
+    fun defaultTimes(): List<SectionTime> {
+        val base = com.buguake.timetable.data.SettingsRepository.DEFAULT_SECTION_TIMES
+            .take(settings.sectionsPerDay).toMutableList()
+        var cursor = base.lastOrNull()?.end ?: java.time.LocalTime.of(8, 0)
+        while (base.size < settings.sectionsPerDay) {
+            val start = cursor.plusMinutes(10)
+            val end = start.plusMinutes(45)
+            base += SectionTime(base.size + 1, start, end)
+            cursor = end
+        }
+        return base
+    }
 
     BackHandler { onBack() }
 
@@ -104,6 +140,9 @@ fun SectionTimePage(
                 onBack = onBack,
                 statusBarPadding = true,
                 modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
+                actions = {
+                    TextButton(onClick = { showRestoreDefaultConfirm = true }) { Text("恢复默认") }
+                },
             )
 
             Column(
@@ -112,16 +151,9 @@ fun SectionTimePage(
                     .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
                     .padding(horizontal = 16.dp)
-                    .padding(bottom = 104.dp),
+                    .padding(bottom = 40.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(
-                    "按课程表的节次数调整每日作息；修改后课表左侧节次轴同步更新。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-
                 // ---- 作息表预设：保存当前作息，一键切换（置于页首便于快速切换） ----
                 StickerCard(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
@@ -132,13 +164,14 @@ fun SectionTimePage(
                             Text("作息表预设", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                             TextButton(onClick = { showSavePreset = true }) { Text("保存当前") }
                         }
-                        Text(
-                            if (presets.isEmpty()) "把当前作息存成预设，点一下即可整表切换（节数一并对齐）"
-                            else "点一下整表切换（节数一并对齐）；右侧 × 删除预设",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                        )
+                        if (presets.isEmpty()) {
+                            Text(
+                                "保存当前作息为预设，一键切换",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                        }
                         if (presets.isNotEmpty()) {
                             Spacer(Modifier.size(6.dp))
                             androidx.compose.foundation.lazy.LazyRow(
@@ -187,14 +220,11 @@ fun SectionTimePage(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                     ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("一日节数", style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                "课表网格与作息表行数随之变化",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                        Text(
+                            "一日节数",
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.weight(1f),
+                        )
                         IconButton(
                             onClick = { onSetSectionsPerDay(settings.sectionsPerDay - 1) },
                             enabled = settings.sectionsPerDay > 4,
@@ -214,11 +244,6 @@ fun SectionTimePage(
                 StickerCard(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
                         Text("统一设置课程时间", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "按统一的节时长与节间休息生成整张作息表",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                         Spacer(Modifier.size(4.dp))
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -238,14 +263,7 @@ fun SectionTimePage(
                         Spacer(Modifier.size(2.dp))
                         StickerButton(
                             text = "应用到全部节次",
-                            onClick = {
-                                val times = (1..settings.sectionsPerDay).map { s ->
-                                    val st = uniformStart.plusMinutes(((s - 1) * (uniformDur + uniformGap)).toLong())
-                                    SectionTime(s, st, st.plusMinutes(uniformDur.toLong()))
-                                }
-                                onSetSectionTimes(times)
-                                onShowSnackbar("已按统一规则生成 ${times.size} 节作息")
-                            },
+                            onClick = { showApplyUniformConfirm = true },
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
@@ -350,6 +368,37 @@ fun SectionTimePage(
                     placeholder = "预设名称",
                     modifier = Modifier.fillMaxWidth(),
                 )
+            },
+        )
+    }
+
+    // ---- 统一生成整表确认 ----
+    if (showApplyUniformConfirm) {
+        StickerDialog(
+            onDismissRequest = { showApplyUniformConfirm = false },
+            title = "应用到全部节次",
+            text = "将覆盖全部 ${settings.sectionsPerDay} 节时间，并清除按日期生效的组合作息规则。",
+            confirmText = "应用",
+            onConfirm = {
+                val times = buildUniformTimes()
+                onSetSectionTimes(times)
+                onShowSnackbar("已按统一规则生成 ${times.size} 节作息")
+                showApplyUniformConfirm = false
+            },
+        )
+    }
+
+    // ---- 恢复默认作息确认 ----
+    if (showRestoreDefaultConfirm) {
+        StickerDialog(
+            onDismissRequest = { showRestoreDefaultConfirm = false },
+            title = "恢复默认作息",
+            text = "将恢复默认作息时间，并清除按日期生效的组合作息规则。",
+            confirmText = "恢复",
+            onConfirm = {
+                onSetSectionTimes(defaultTimes())
+                onShowSnackbar("已恢复默认作息")
+                showRestoreDefaultConfirm = false
             },
         )
     }

@@ -61,6 +61,7 @@ fun CampusExamSettingsScreen(
     var showUrlDialog by remember { mutableStateOf(false) }
     var urlDraft by remember { mutableStateOf(entryUrl) }
     var showClearConfirm by remember { mutableStateOf(false) }
+    var showClearCalendarConfirm by remember { mutableStateOf(false) }
     var pendingIcs by remember { mutableStateOf<String?>(null) }
     var calendarAction by remember { mutableStateOf<String?>(null) }
 
@@ -106,13 +107,31 @@ fun CampusExamSettingsScreen(
         }
     }
 
+    fun clearExamCalendar() {
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    CalendarSync.clearSyncedEvents(
+                        context.contentResolver,
+                        CalendarSync.CAL_EXAM_DISPLAY_NAME,
+                    )
+                }
+            }.onSuccess { n ->
+                showSnackbar(if (n > 0) "已清空考试日历中的 $n 场考试" else "考试日历里没有需要清空的日程")
+            }.onFailure { e ->
+                showSnackbar("清空失败：${e.message ?: "未知错误"}")
+            }
+        }
+    }
+
     val calendarPerms = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { grants ->
         val granted = grants[android.Manifest.permission.WRITE_CALENDAR] == true &&
             grants[android.Manifest.permission.READ_CALENDAR] == true
-        if (calendarAction == "sync") {
-            if (granted) syncToCalendar() else showSnackbar("需要「日历」权限才能写入系统日历")
+        when (calendarAction) {
+            "sync" -> if (granted) syncToCalendar() else showSnackbar("需要「日历」权限才能写入系统日历")
+            "clear" -> if (granted) clearExamCalendar() else showSnackbar("需要「日历」权限才能清空考试日历")
         }
         calendarAction = null
     }
@@ -162,7 +181,7 @@ fun CampusExamSettingsScreen(
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "目前仅兼容正方教务系统（V9）；其它教务系统暂不支持。选择学校会自动带出该校正方入口。",
+                    "仅支持正方教务（V9），选择学校会自动带出入口网址。",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -171,9 +190,8 @@ fun CampusExamSettingsScreen(
             // ---- 读取 ----
             SettingsCard("读取考试安排") {
                 Text(
-                    if (entryUrl.isBlank()) "请先选择学校或填写本校正方教务网址。"
-                    else "在应用内登录教务系统后点下面的按钮即可：会自动进入「考试信息查询」页，" +
-                        "再按学年/学期筛选（与导入课表一样的选择方式）。",
+                    if (entryUrl.isBlank()) "请先选择学校或填写正方教务网址。"
+                    else "登录教务后自动进入「考试信息查询」，按学年/学期筛选。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -195,10 +213,8 @@ fun CampusExamSettingsScreen(
                 Spacer(Modifier.height(10.dp))
                 StickerButton(
                     text = if (exams.isEmpty()) "读取考试安排" else "重新读取考试安排",
-                    onClick = {
-                        if (entryUrl.isBlank()) showSnackbar("请先选择学校或填写教务网址")
-                        else onRead()
-                    },
+                    onClick = onRead,
+                    enabled = entryUrl.isNotBlank(),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -206,45 +222,54 @@ fun CampusExamSettingsScreen(
             // ---- 日历 ----
             SettingsCard("日历") {
                 Text(
-                    "写入系统日历「${CalendarSync.CAL_EXAM_DISPLAY_NAME}」，并提前 1 天提醒；" +
-                        "与课程日历分开，互不影响。",
+                    "写入系统日历「${CalendarSync.CAL_EXAM_DISPLAY_NAME}」，提前 1 天提醒，与课程日历互不影响。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                val hasTimed = exams.any { it.hasTime }
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StickerButton(
                         text = "同步到日历",
+                        enabled = hasTimed,
                         onClick = {
-                            if (exams.none { it.hasTime }) {
-                                showSnackbar("没有可写入日历的考试（缺考试时间）")
-                            } else {
-                                calendarAction = "sync"
-                                calendarPerms.launch(
-                                    arrayOf(
-                                        android.Manifest.permission.WRITE_CALENDAR,
-                                        android.Manifest.permission.READ_CALENDAR,
-                                    )
+                            calendarAction = "sync"
+                            calendarPerms.launch(
+                                arrayOf(
+                                    android.Manifest.permission.WRITE_CALENDAR,
+                                    android.Manifest.permission.READ_CALENDAR,
                                 )
-                            }
+                            )
                         },
                         modifier = Modifier.weight(1f),
                     )
                     StickerButton(
                         text = "导出 .ics",
                         variant = StickerButtonVariant.Secondary,
+                        enabled = hasTimed,
                         onClick = {
-                            if (exams.none { it.hasTime }) {
-                                showSnackbar("没有可导出的考试（缺考试时间）")
-                            } else {
-                                pendingIcs = CalendarExport.buildSimpleIcs(
-                                    events = ExamCalendar.simpleEvents(exams, EXAM_REMIND_MINUTES),
-                                    calendarName = "考试安排",
-                                )
-                                icsLauncher.launch("考试安排.ics")
-                            }
+                            pendingIcs = CalendarExport.buildSimpleIcs(
+                                events = ExamCalendar.simpleEvents(exams, EXAM_REMIND_MINUTES),
+                                calendarName = "考试安排",
+                            )
+                            icsLauncher.launch("考试安排.ics")
                         },
                         modifier = Modifier.weight(1f),
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                StickerButton(
+                    text = "清空考试日历",
+                    variant = StickerButtonVariant.Secondary,
+                    onClick = { showClearCalendarConfirm = true },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (!hasTimed) {
+                    Text(
+                        "暂无带具体时间的考试可写入日历",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp),
                     )
                 }
             }
@@ -312,6 +337,26 @@ fun CampusExamSettingsScreen(
                     onValueChange = { urlDraft = it },
                     placeholder = "http://...",
                     modifier = Modifier.fillMaxWidth(),
+                )
+            },
+        )
+    }
+
+    if (showClearCalendarConfirm) {
+        StickerDialog(
+            onDismissRequest = { showClearCalendarConfirm = false },
+            title = "清空考试日历",
+            text = "将删除系统日历「${CalendarSync.CAL_EXAM_DISPLAY_NAME}」中由本应用写入的全部考试日程，不影响课程日历。",
+            confirmText = "清空",
+            danger = true,
+            onConfirm = {
+                showClearCalendarConfirm = false
+                calendarAction = "clear"
+                calendarPerms.launch(
+                    arrayOf(
+                        android.Manifest.permission.WRITE_CALENDAR,
+                        android.Manifest.permission.READ_CALENDAR,
+                    )
                 )
             },
         )

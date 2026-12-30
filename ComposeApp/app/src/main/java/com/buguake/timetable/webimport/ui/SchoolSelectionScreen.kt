@@ -131,8 +131,9 @@ fun SchoolSelectionScreen(
                 s.id.lowercase().contains(q)
         }
     }
-    val recentSchools = remember(recentIds, index) {
+    val recentSchools = remember(recentIds, index, category) {
         recentIds.mapNotNull { id -> index?.schools?.firstOrNull { it.id == id } }
+            .filter { s -> s.adapters.any { it.category == category } }
     }
     // "最近访问"区块占用的 Lazy 列表项数（字母跳转偏移用）
     val recentBlockCount = if (query.isBlank() && recentSchools.isNotEmpty()) 1 + recentSchools.size else 0
@@ -177,7 +178,7 @@ fun SchoolSelectionScreen(
             StickerTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = "搜索学校 / 拼音 / 代码",
+                placeholder = "搜索学校 / 首字母 / 代码",
                 leadingIcon = SketchSearch,
                 trailingIcon = {
                     IconButton(onClick = onRefresh, enabled = !loading) {
@@ -237,22 +238,49 @@ fun SchoolSelectionScreen(
                 }
             }
 
+            if (error != null && index != null && !loading) {
+                Text(
+                    "刷新失败，正在显示本地缓存",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+
             when {
                 loading && index == null -> Box(
                     Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center,
-                ) { CircularProgressIndicator() }
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator()
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            "正在获取学校索引…",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
 
                 error != null && index == null -> Box(
                     Modifier.fillMaxSize().padding(32.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        "索引加载失败：\n$error\n\n请检查网络后点击右上角刷新",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
-                        textAlign = TextAlign.Center,
-                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            "索引加载失败：$error",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                            textAlign = TextAlign.Center,
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        StickerButton(
+                            text = if (loading) "正在加载…" else "重新加载",
+                            onClick = onRefresh,
+                            enabled = !loading,
+                        )
+                    }
                 }
 
                 else -> {
@@ -260,7 +288,7 @@ fun SchoolSelectionScreen(
                         LazyColumn(
                             Modifier.fillMaxSize().padding(end = 26.dp),
                             state = listState,
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 40.dp),
                         ) {
                             // 最近访问（无搜索时显示）
                             if (query.isBlank() && recentSchools.isNotEmpty()) {

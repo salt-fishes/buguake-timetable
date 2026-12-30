@@ -105,8 +105,10 @@ fun ImportWebViewScreen(
     var dialog by remember { mutableStateOf<BridgeDialog?>(null) }
     // 脚本执行完成后待保存的导入结果
     var pendingResult by remember { mutableStateOf<WebImportResult?>(null) }
+    var injecting by remember { mutableStateOf(false) }
     var savingImport by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf<String?>(null) }
+    val activeTimetableId by settingsRepo.activeTimetableIdFlow.collectAsState()
     // 桌面模式：教务/CAS 页面按 PC 设计，手机 UA 常被拒或排版错乱；默认开启
     var desktopMode by remember { mutableStateOf(true) }
     // 无默认入口时直接进入编辑态，避免出现"看似空白、不知从何下手"的页面（对齐拾光 WebViewScreen）
@@ -132,6 +134,23 @@ fun ImportWebViewScreen(
     }
 
     val keyboard = LocalSoftwareKeyboardController.current
+    val urlFocus = remember { FocusRequester() }
+    LaunchedEffect(isEditingUrl) {
+        if (isEditingUrl) {
+            runCatching { urlFocus.requestFocus() }
+            keyboard?.show()
+        }
+    }
+    // 脚本执行兜底：30 秒没有回调就恢复按钮并提示，避免一直卡在“正在执行…”
+    LaunchedEffect(injecting) {
+        if (injecting) {
+            kotlinx.coroutines.delay(30_000)
+            if (injecting && pendingResult == null) {
+                injecting = false
+                SystemPrompt.toast(context, "未收到导入结果，请确认已登录并进入课表页面后重试")
+            }
+        }
+    }
 
     fun evaluateJs(script: String, callback: ((String?) -> Unit)?) {
         webViewRef?.evaluateJavascript(script, callback)
@@ -170,6 +189,7 @@ fun ImportWebViewScreen(
             onImportReady = { result ->
                 dialog = null
                 saveError = null
+                injecting = false
                 savingImport = false
                 pendingResult = result
             },
@@ -227,6 +247,7 @@ fun ImportWebViewScreen(
         handler.resetSessionState()
         pendingResult = null
         saveError = null
+        injecting = true
         evaluateJs(wrapAdapterScript(jsContent), null)
         SystemPrompt.toast(context, "已注入适配器脚本，正在执行…")
     }
@@ -315,7 +336,7 @@ fun ImportWebViewScreen(
                     textStyle = MaterialTheme.typography.bodyMedium,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                     keyboardActions = KeyboardActions(onGo = { goToUrl(urlInput) }),
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).focusRequester(urlFocus),
                 )
                 IconButton(
                     onClick = { goToUrl(urlInput) },
@@ -334,7 +355,6 @@ fun ImportWebViewScreen(
                     IconButton(onClick = {
                         urlInput = currentUrl.takeIf { it.isNotBlank() && it != "about:blank" } ?: urlInput
                         isEditingUrl = true
-                        keyboard?.show()
                     }) {
                         Icon(SketchEdit, contentDescription = "输入网址")
                     }
@@ -380,41 +400,66 @@ fun ImportWebViewScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        JwxtWebView(
-            bridgeName = "_shiguangNativeBridge",
-            bridge = shiguangBridge,
-            startUrl = adapter.importUrl.takeIf { it.isNotBlank() },
-            desktopMode = desktopMode,
-            onPageStarted = { view, url ->
-                // 正式包不打印页面地址：教务 URL 常带会话参数
-                if (BuildConfig.DEBUG) android.util.Log.i("WebImport", "页面加载: $url")
-                val real = url.takeIf { it.isNotBlank() && it != "about:blank" }
-                if (real != null) {
-                    currentUrl = real
-                    // 正在编辑时不覆盖用户输入，否则打字会被导航事件打断
-                    if (!isEditingUrl) urlInput = real
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            JwxtWebView(
+                bridgeName = "_shiguangNativeBridge",
+                bridge = shiguangBridge,
+                startUrl = adapter.importUrl.takeIf { it.isNotBlank() },
+                desktopMode = desktopMode,
+                onPageStarted = { view, url ->
+                    // 正式包不打印页面地址：教务 URL 常带会话参数
+                    if (BuildConfig.DEBUG) android.util.Log.i("WebImport", "页面加载: $url")
+                    val real = url.takeIf { it.isNotBlank() && it != "about:blank" }
+                    if (real != null) {
+                        currentUrl = real
+                        // 正在编辑时不覆盖用户输入，否则打字会被导航事件打断
+                        if (!isEditingUrl) urlInput = real
+                    }
+                    // 每次导航都确保桥已挂载（脚本幂等）
+                    view.evaluateJavascript(JS_BRIDGE_INIT, null)
+                },
+                onPageFinished = { view, _ ->
+                    // 标题栏显示教务页自己的标题（选学期/课表页一眼可辨）
+                    view.evaluateJavascript("document.title") { raw ->
+                        val title = raw?.trim('"')?.replace("\\\"", "\"")?.trim().orEmpty()
+                        if (title.isNotBlank() && title != "null") pageTitle = title
+                    }
+                },
+                onHistoryChanged = { view, _ -> view.evaluateJavascript(JS_BRIDGE_INIT, null) },
+                onProgress = { progress = it },
+                onWebView = { webViewRef = it },
+                onDefaultUserAgent = { defaultUserAgent = it },
+                onSslError = { failingUrl, onProceed, onCancel ->
+                    // 连续多次证书错误时先取消上一个，只保留当前待确认项
+                    sslWarning?.onCancel?.invoke()
+                    sslWarning = SslWarningState(failingUrl, onProceed, onCancel)
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+            // 没有默认入口且尚未输入网址时，WebView 是空白页：给出明确引导
+            if (currentUrl.isBlank() || currentUrl == "about:blank") {
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .background(pageSurfaceColor())
+                        .padding(horizontal = 32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        "输入本校教务系统网址并登录",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    StickerButton(
+                        text = "输入网址",
+                        onClick = { isEditingUrl = true },
+                        icon = SketchEdit,
+                    )
                 }
-                // 每次导航都确保桥已挂载（脚本幂等）
-                view.evaluateJavascript(JS_BRIDGE_INIT, null)
-            },
-            onPageFinished = { view, _ ->
-                // 标题栏显示教务页自己的标题（选学期/课表页一眼可辨）
-                view.evaluateJavascript("document.title") { raw ->
-                    val title = raw?.trim('"')?.replace("\\\"", "\"")?.trim().orEmpty()
-                    if (title.isNotBlank() && title != "null") pageTitle = title
-                }
-            },
-            onHistoryChanged = { view, _ -> view.evaluateJavascript(JS_BRIDGE_INIT, null) },
-            onProgress = { progress = it },
-            onWebView = { webViewRef = it },
-            onDefaultUserAgent = { defaultUserAgent = it },
-            onSslError = { failingUrl, onProceed, onCancel ->
-                // 连续多次证书错误时先取消上一个，只保留当前待确认项
-                sslWarning?.onCancel?.invoke()
-                sslWarning = SslWarningState(failingUrl, onProceed, onCancel)
-            },
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-        )
+            }
+        }
         Row(
             Modifier
                 .fillMaxWidth()
@@ -426,12 +471,13 @@ fun ImportWebViewScreen(
                 text = "清除登录",
                 variant = StickerButtonVariant.Secondary,
                 onClick = { showClearLoginConfirm = true },
+                enabled = !injecting,
                 modifier = Modifier.weight(1f),
             )
             StickerButton(
-                text = "执行导入",
+                text = if (injecting) "正在执行…" else "执行导入",
                 onClick = { injectAdapter() },
-                enabled = pendingResult == null,
+                enabled = pendingResult == null && !injecting,
                 modifier = Modifier.weight(2f),
             )
         }
@@ -442,11 +488,12 @@ fun ImportWebViewScreen(
         StickerDialog(
             onDismissRequest = { showClearLoginConfirm = false },
             title = "清除教务登录",
-            text = "将清除内嵌浏览器里的教务登录会话（Cookie）并刷新当前页面，之后需要重新登录教务系统。",
+            text = "将清除教务登录状态并刷新页面，需要重新登录。",
             confirmText = "清除登录",
             danger = true,
             onConfirm = {
                 showClearLoginConfirm = false
+                injecting = false
                 CookieManager.getInstance().removeAllCookies(null)
                 CookieManager.getInstance().flush()
                 webViewRef?.reload()
@@ -461,6 +508,7 @@ fun ImportWebViewScreen(
         SaveImportDialog(
             result = result,
             timetables = timetables,
+            activeId = activeTimetableId,
             initialName = suggestedTimetableName?.takeIf { it.isNotBlank() } ?: "${school.name}课表",
             saving = savingImport,
             error = saveError,
@@ -521,9 +569,9 @@ private fun BridgeSslWarningDialog(
     onCancel: () -> Unit,
 ) {
     val message = if (url.isBlank()) {
-        "您正在访问的网站证书不安全或已过期，继续访问可能存在数据泄漏风险。是否继续访问？"
+        "网站证书不安全或已过期，继续访问可能导致数据泄露。"
     } else {
-        "您正在访问的网站证书不安全或已过期（$url），继续访问可能存在数据泄漏风险。是否继续访问？"
+        "网站证书不安全或已过期（$url），继续访问可能导致数据泄露。"
     }
     StickerDialog(
         onDismissRequest = onCancel,
@@ -545,6 +593,7 @@ private fun BridgeSslWarningDialog(
 private fun SaveImportDialog(
     result: WebImportResult,
     timetables: List<TimetableInfo>,
+    activeId: Long?,
     initialName: String,
     saving: Boolean,
     error: String?,
@@ -552,12 +601,30 @@ private fun SaveImportDialog(
     onOverwrite: (Long) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    // 没解析到任何课程（未登录 / 页面不对）不显示“导入成功”
+    if (result.report.imported <= 0) {
+        StickerDialog(
+            onDismissRequest = onDismiss,
+            title = "未解析到课程",
+            text = "可能尚未登录教务系统，或当前页面不是课表页。请返回后重新登录并进入课表页面再执行导入。",
+            confirmText = "知道了",
+            dismissText = null,
+            onConfirm = onDismiss,
+        )
+        return
+    }
     var mode by remember { mutableStateOf(PickerMode.NEW) }
     var newName by remember(initialName) { mutableStateOf(initialName) }
-    var existingId by remember { mutableStateOf(timetables.firstOrNull()?.timetable?.id) }
+    val initialExistingId = remember(timetables, activeId) {
+        timetables.firstOrNull { it.timetable.id == activeId }?.timetable?.id
+            ?: timetables.firstOrNull()?.timetable?.id
+    }
+    var existingId by remember { mutableStateOf(initialExistingId) }
     val keyboardController = LocalSoftwareKeyboardController.current
-    LaunchedEffect(timetables) {
-        if (existingId == null) existingId = timetables.firstOrNull()?.timetable?.id
+    LaunchedEffect(timetables, activeId) {
+        if (existingId == null || timetables.none { it.timetable.id == existingId }) {
+            existingId = initialExistingId
+        }
     }
     val canConfirm = !saving && when (mode) {
         PickerMode.NEW -> newName.trim().isNotEmpty()
@@ -602,7 +669,7 @@ private fun SaveImportDialog(
                     label = "已有课表",
                     selected = mode == PickerMode.EXISTING,
                     onClick = { mode = PickerMode.EXISTING },
-                    enabled = !saving,
+                    enabled = !saving && timetables.isNotEmpty(),
                 )
             }
             Spacer(Modifier.height(10.dp))
@@ -612,68 +679,61 @@ private fun SaveImportDialog(
                     StickerTextField(
                         value = newName,
                         onValueChange = { newName = it },
-                        placeholder = "新课表名称（如：2026 春 个人课表）",
+                        placeholder = "新课表名称",
                         enabled = !saving,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { keyboardController?.hide() }),
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Text(
-                        "导入的课程、作息与配置会写入这张新课表，并设为当前课表",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
                 }
 
                 PickerMode.EXISTING -> {
-                    if (timetables.isEmpty()) {
-                        Text(
-                            "还没有已建课表，请切到「新建课表」",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else {
-                        // 外层 StickerDialog 已提供纵向滚动：这里不能再嵌 verticalScroll，
-                        // 否则会被外层以无限高度测量并抛出 IllegalStateException（点击「已有课表」闪退）。
-                        Column(Modifier.fillMaxWidth()) {
-                            timetables.forEach { info ->
-                                val selected = existingId == info.timetable.id
-                                Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .clickable(enabled = !saving) { existingId = info.timetable.id }
-                                        .padding(vertical = 8.dp, horizontal = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    RadioButton(
-                                        selected = selected,
-                                        onClick = { existingId = info.timetable.id },
-                                        enabled = !saving,
-                                    )
-                                    Column(Modifier.weight(1f)) {
+                    // 外层 StickerDialog 已提供纵向滚动：这里不能再嵌 verticalScroll，
+                    // 否则会被外层以无限高度测量并抛出 IllegalStateException（点击「已有课表」闪退）。
+                    Column(Modifier.fillMaxWidth()) {
+                        timetables.forEach { info ->
+                            val selected = existingId == info.timetable.id
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable(enabled = !saving) { existingId = info.timetable.id }
+                                    .padding(vertical = 8.dp, horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(
+                                    selected = selected,
+                                    onClick = { existingId = info.timetable.id },
+                                    enabled = !saving,
+                                )
+                                Column(Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
                                             info.timetable.name,
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                            modifier = Modifier.weight(1f, fill = false),
                                         )
-                                        Text(
-                                            "${info.courseCount} 门课程",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
+                                        if (info.timetable.id == activeId) {
+                                            Spacer(Modifier.width(6.dp))
+                                            StickerBadge("使用中")
+                                        }
                                     }
+                                    Text(
+                                        "${info.courseCount} 门课程",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
                             }
                         }
-                        Text(
-                            "保存会覆盖所选课表的原有课程、作息与配置，不可恢复",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(top = 6.dp),
-                        )
                     }
+                    Text(
+                        "保存会覆盖所选课表的原有课程、作息与配置，不可恢复",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
                 }
             }
             error?.let {

@@ -22,6 +22,8 @@ import com.buguake.timetable.ui.theme.pageSurfaceColor
 internal fun OverlayPage(
     visible: Boolean,
     onBack: (() -> Unit)? = null,
+    /** 内部还有更深的页面步骤时置 false，让内层侧滑返回优先。 */
+    swipeBackEnabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     AnimatedVisibility(
@@ -52,7 +54,7 @@ internal fun OverlayPage(
             )
             SwipeBackBox(
                 onBack = { onBack?.invoke() },
-                enabled = visible && onBack != null,
+                enabled = visible && onBack != null && swipeBackEnabled,
             ) {
                 content()
             }

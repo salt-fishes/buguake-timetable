@@ -75,6 +75,7 @@ internal fun SectionTimesOverlay(
             onDeletePreset = { name ->
                 settingsRepo.deleteSectionPreset(name)
                 sectionPresets = settingsRepo.sectionPresets()
+                showSnackbar("已删除作息预设「$name」")
             },
             onSetSectionTimes = {
                 scope.launch {
@@ -120,12 +121,14 @@ internal fun RemindersOverlay(
             },
             onTestNow = {
                 scope.launch {
-                    ClassReminderScheduler.fireTest(context)
+                    val ok = ClassReminderScheduler.fireTest(context)
+                    showSnackbar(if (ok) "已发送测试提醒" else "请先允许通知权限")
                 }
             },
             onTestInOneMinute = {
                 scope.launch {
-                    ClassReminderScheduler.fireTestInOneMinute(context)
+                    val ok = ClassReminderScheduler.fireTestInOneMinute(context)
+                    showSnackbar(if (ok) "已预约 1 分钟后的测试提醒" else "请先允许通知权限")
                 }
             },
             onBack = { state.closeOverlay() },
@@ -146,54 +149,83 @@ internal fun CompareOverlay(
     val scope = rememberCoroutineScope()
     var compareTimetables by remember { mutableStateOf<List<CompareTimetable>>(emptyList()) }
     var pendingOccupancy by remember { mutableStateOf<OccupancyDetection?>(null) }
+    var recognizing by remember { mutableStateOf(false) }
+
+    fun discardDetection() {
+        pendingOccupancy?.let { det -> runCatching { File(det.imagePath).delete() } }
+        pendingOccupancy = null
+    }
 
     // ---- 课表对比：系统照片选择器 → 本地占用识别 → 人工校正 ----
     val compareImagePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
+            recognizing = true
             scope.launch {
                 val result = runCatching {
                     withContext(Dispatchers.IO) {
                         val dst = File(context.cacheDir, "occ_" + System.currentTimeMillis() + ".jpg")
-                        context.contentResolver.openInputStream(uri)!!.use { input ->
-                            dst.outputStream().use { input.copyTo(it) }
+                        try {
+                            context.contentResolver.openInputStream(uri)?.use { input ->
+                                dst.outputStream().use { input.copyTo(it) }
+                            } ?: throw IllegalStateException("无法读取图片")
+                            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            BitmapFactory.decodeFile(dst.absolutePath, bounds)
+                            var sample = 1
+                            while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 1600) sample *= 2
+                            val bmp = BitmapFactory.decodeFile(
+                                dst.absolutePath,
+                                BitmapFactory.Options().apply { inSampleSize = sample },
+                            ) ?: throw IllegalStateException("无法解码图片")
+                            val grid = OccupancyParser.parse(context, bmp)
+                            val overlay = OccupancyParser.drawOverlay(bmp, grid)
+                            val reviewFile = File(context.filesDir, "occ_review_" + System.currentTimeMillis() + ".png")
+                            reviewFile.outputStream().use {
+                                overlay.compress(android.graphics.Bitmap.CompressFormat.PNG, 90, it)
+                            }
+                            overlay.recycle(); bmp.recycle()
+                            OccupancyDetection(reviewFile.absolutePath, grid)
+                        } finally {
+                            dst.delete()
                         }
-                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                        BitmapFactory.decodeFile(dst.absolutePath, bounds)
-                        var sample = 1
-                        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 1600) sample *= 2
-                        val bmp = BitmapFactory.decodeFile(
-                            dst.absolutePath,
-                            BitmapFactory.Options().apply { inSampleSize = sample },
-                        ) ?: throw IllegalStateException("无法解码图片")
-                        val grid = OccupancyParser.parse(context, bmp)
-                        val overlay = OccupancyParser.drawOverlay(bmp, grid)
-                        val reviewFile = File(context.filesDir, "occ_review_" + System.currentTimeMillis() + ".png")
-                        reviewFile.outputStream().use {
-                            overlay.compress(android.graphics.Bitmap.CompressFormat.PNG, 90, it)
-                        }
-                        overlay.recycle(); bmp.recycle()
-                        OccupancyDetection(reviewFile.absolutePath, grid)
                     }
                 }
-                result.onSuccess { pendingOccupancy = it }
-                    .onFailure { e -> showSnackbar("识别失败：" + (e.message ?: "未知错误")) }
+                recognizing = false
+                result.onSuccess {
+                    // 识别期间用户已关闭对比页则直接清理临时文件
+                    if (state.overlay == ShellOverlay.Compare) pendingOccupancy = it
+                    else runCatching { File(it.imagePath).delete() }
+                }.onFailure { e ->
+                    if (e !is kotlinx.coroutines.CancellationException) {
+                        showSnackbar("识别失败：" + (e.message ?: "未知错误"))
+                    }
+                }
             }
         }
     }
 
     // 系统返回：识别校正页打开时先关校正页（优先于外壳关闭对比页）
     BackHandler(enabled = state.overlay == ShellOverlay.Compare && pendingOccupancy != null) {
-        pendingOccupancy = null
+        discardDetection()
     }
 
     OverlayPage(
         visible = state.overlay == ShellOverlay.Compare,
-        onBack = { state.closeOverlay() },
+        onBack = {
+            discardDetection()
+            state.closeOverlay()
+        },
+        swipeBackEnabled = pendingOccupancy == null,
     ) {
         LaunchedEffect(state.overlay) {
-            if (state.overlay == ShellOverlay.Compare) compareTimetables = CompareRepository.load(context)
+            if (state.overlay == ShellOverlay.Compare) {
+                compareTimetables = CompareRepository.load(context)
+            } else {
+                // 关闭对比页时取消未完成的校正结果，避免下次打开突然冒出
+                discardDetection()
+                recognizing = false
+            }
         }
         CompareScreen(
             timetables = timetableInfos,
@@ -207,10 +239,13 @@ internal fun CompareOverlay(
             loadEntries = { id ->
                 scheduleRepo.observeAllEntries(id).first()
             },
+            recognizing = recognizing,
             onPickImage = {
-                compareImagePicker.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                )
+                if (!recognizing) {
+                    compareImagePicker.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                }
             },
             onDeleteCompare = { id ->
                 scope.launch {
@@ -233,13 +268,14 @@ internal fun CompareOverlay(
         ) {
             reviewLast.value?.let { det ->
                 SwipeBackBox(
-                    onBack = { pendingOccupancy = null },
+                    onBack = { discardDetection() },
                     enabled = true,
                 ) {
                     OccupancyReviewScreen(
                         detection = det,
+                        sectionsPerDay = settings.sectionsPerDay,
                         onSave = { name, dayCount, blocks ->
-                            pendingOccupancy = null
+                            discardDetection()
                             scope.launch {
                                 compareTimetables = CompareRepository.add(
                                     context,
@@ -252,7 +288,7 @@ internal fun CompareOverlay(
                                 showSnackbar("已添加对比课表「" + name + "」")
                             }
                         },
-                        onCancel = { pendingOccupancy = null },
+                        onCancel = { discardDetection() },
                     )
                 }
             }
@@ -273,9 +309,11 @@ internal fun WebImportOverlay(
         state.closeOverlay()
         uiState.importSuggestedName = ""
     }
+    var nestedStep by remember { mutableStateOf(false) }
     OverlayPage(
         visible = state.overlay == ShellOverlay.WebImport,
         onBack = close,
+        swipeBackEnabled = !nestedStep,
     ) {
         WebImportFlow(
             timetables = timetables,
@@ -283,6 +321,7 @@ internal fun WebImportOverlay(
             defaultTotalWeeks = defaultTotalWeeks,
             suggestedTimetableName = uiState.importSuggestedName.takeIf { it.isNotBlank() },
             onClose = close,
+            onNestedStepChange = { nestedStep = it },
         )
     }
 }

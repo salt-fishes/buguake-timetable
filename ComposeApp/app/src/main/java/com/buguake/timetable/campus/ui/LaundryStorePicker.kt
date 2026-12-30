@@ -66,36 +66,53 @@ fun LaundryStorePicker(
     suspend fun searchNow(kw: String) {
         searching = true
         searchError = null
-        val res = runCatching { client.searchStores(kw) }
-        results = res.getOrDefault(emptyList())
-        res.exceptionOrNull()?.let { err ->
-            searchError = err.message ?: "网络请求失败"
-            if (err is YunmeiNetworkException) showSnackbar(err.message ?: "网络请求失败")
+        try {
+            // 防抖取消旧请求不能当成搜索失败展示
+            val res = try {
+                Result.success(client.searchStores(kw))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+            results = res.getOrDefault(emptyList())
+            res.exceptionOrNull()?.let { err ->
+                searchError = err.message ?: "网络请求失败"
+            }
+            searched = true
+            store.lastKeyword = kw
+        } finally {
+            searching = false
         }
-        searching = false
-        searched = true
-        store.lastKeyword = kw
     }
 
     suspend fun fetchNearbyNow() {
         val loc = userLoc ?: return
         locating = true
-        val res = runCatching { client.nearStores(loc.first, loc.second) }
-        if (res.isFailure) {
-            showSnackbar(res.exceptionOrNull()?.message ?: "网络请求失败")
+        try {
+            val res = try {
+                Result.success(client.nearStores(loc.first, loc.second))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+            if (res.isFailure) {
+                showSnackbar(res.exceptionOrNull()?.message ?: "网络请求失败")
+                return
+            }
+            val list = res.getOrDefault(emptyList())
+            if (list.isNotEmpty()) {
+                results = list
+                searchError = null
+                store.saveCandidates(list)
+                searched = false
+            } else {
+                showSnackbar("附近没找到门店，试试直接搜索学校名")
+            }
+        } finally {
             locating = false
-            return
         }
-        val list = res.getOrDefault(emptyList())
-        if (list.isNotEmpty()) {
-            results = list
-            searchError = null
-            store.saveCandidates(list)
-            searched = false
-        } else {
-            showSnackbar("附近没找到门店，试试直接搜索学校名")
-        }
-        locating = false
     }
 
     fun locateAndFetch() {
@@ -115,15 +132,19 @@ fun LaundryStorePicker(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         locationUsable = granted && hasCoarseLocation(context)
-        if (granted) locateAndFetch()
-        // 拒绝后不重复弹窗：按钮退化为提示，搜索通道照常可用
+        if (granted) {
+            locateAndFetch()
+        } else if (!locationUsable) {
+            showSnackbar("未授权定位，可直接搜索学校全名")
+        }
     }
 
     // 搜索 400ms 防抖；空串清空结果
     LaunchedEffect(keyword) {
         val kw = keyword.trim()
         if (kw.isEmpty()) {
-            results = emptyList(); searched = false; return@LaunchedEffect
+            results = emptyList(); searched = false; searching = false; searchError = null
+            return@LaunchedEffect
         }
         delay(400)
         searchNow(kw)
@@ -153,6 +174,14 @@ fun LaundryStorePicker(
                     .padding(horizontal = 16.dp),
                 placeholder = "输入完整学校/门店名",
                 leadingIcon = SketchSearch,
+                trailingIcon = if (searching) {
+                    {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp).padding(end = 4.dp),
+                            strokeWidth = 2.dp,
+                        )
+                    }
+                } else null,
             )
 
             Row(
@@ -169,35 +198,32 @@ fun LaundryStorePicker(
                     enabled = !locating,
                     icon = SketchPin,
                 )
-                if (searching) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                if (!locationUsable) {
+                    Text(
+                        "未开定位 · 用学校全名搜索",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
 
-            if (!locationUsable) {
-                Text(
-                    "未开定位 · 输入学校全名搜索",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-            }
-
             val recent = store.recentStores()
-            if (recent.isNotEmpty()) {
+            val showRecent = keyword.isBlank() && recent.isNotEmpty()
+            if (showRecent) {
                 Text(
                     "最近选择",
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             }
+            val recentIds = if (showRecent) recent.map { it.id }.toSet() else emptySet()
 
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 104.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 40.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (recent.isNotEmpty()) {
+                if (showRecent) {
                     items(recent, key = { "recent_${it.id}" }) { s ->
                         StoreCard(s, userLoc = null) { onSelect(s) }
                     }
@@ -214,7 +240,7 @@ fun LaundryStorePicker(
                         )
                     }
                 }
-                items(results, key = { "r_${it.id}" }) { s ->
+                items(results.filter { it.id !in recentIds }, key = { "r_${it.id}" }) { s ->
                     StoreCard(s, userLoc = userLoc) { onSelect(s) }
                 }
             }

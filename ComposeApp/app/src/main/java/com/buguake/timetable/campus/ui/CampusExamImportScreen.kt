@@ -296,10 +296,11 @@ fun CampusExamImportScreen(
                 keyboardActions = KeyboardActions(onGo = { goTo(urlInput) }),
                 modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.width(4.dp))
-            StickerChip(
-                label = "前往",
-                selected = false,
+            Spacer(Modifier.width(6.dp))
+            StickerButton(
+                text = "前往",
+                variant = StickerButtonVariant.Secondary,
+                enabled = urlInput.trim().isNotBlank(),
                 onClick = { goTo(urlInput) },
             )
         }
@@ -338,16 +339,20 @@ fun CampusExamImportScreen(
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
         ) {
+            val statusIsError = status.contains("失败") || status.contains("超时") ||
+                status.contains("错误") || status.startsWith("无法") || status.contains("未找到")
             Text(
                 status,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (statusIsError) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StickerButton(
                     text = "清除登录",
                     onClick = { showClearLoginConfirm = true },
+                    enabled = !busy,
                     variant = StickerButtonVariant.Secondary,
                     modifier = Modifier.weight(1f),
                 )
@@ -365,7 +370,7 @@ fun CampusExamImportScreen(
         StickerDialog(
             onDismissRequest = { showClearLoginConfirm = false },
             title = "清除教务登录",
-            text = "将清除内嵌浏览器里的教务登录会话（Cookie）并重新加载当前页面，之后需要重新登录教务系统。",
+            text = "将清除教务登录状态并重新加载页面，需要重新登录。",
             confirmText = "清除登录",
             danger = true,
             onConfirm = {

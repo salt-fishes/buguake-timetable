@@ -70,7 +70,7 @@ internal fun MineDisplayPage(
                 )
                 CardDivider()
                 SwitchRow(
-                    "纸面受力（倾斜手机投影微动）",
+                    "纸面受力微动",
                     settings.motionTilt,
                     onSetMotionTilt,
                     Modifier.padding(horizontal = 16.dp),
@@ -93,9 +93,8 @@ internal fun MineDisplayPage(
                     Column {
                         Text("纸面背景图片（可选）", style = MaterialTheme.typography.bodyLarge)
                         Text(
-                            if (settings.customBgPath.isBlank()) "未设置 · 使用纸色打底"
-                            else "已设置 · 图片铺满纸面，贴纸卡片压在上面",
-                            style = MaterialTheme.typography.labelSmall,
+                            if (settings.customBgPath.isBlank()) "未设置" else "已设置",
+                            style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -133,7 +132,7 @@ internal fun MineDisplayPage(
                 Spacer(Modifier.height(4.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(horizontal = 12.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp),
                 ) {
                     StickerChip(
                         label = "跟随系统",
@@ -178,7 +177,7 @@ internal fun MineDisplayPage(
                 // 只换品牌色与高亮色：纸面 / 卡片面 / 墨色 / 描边保持贴纸 token（见 ui/theme/ThemeColor.kt）
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(horizontal = 12.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp),
                 ) {
                     StickerChip(
                         label = "贴纸原色",
@@ -192,21 +191,21 @@ internal fun MineDisplayPage(
                             )
                         },
                     )
-                    StickerChip(
-                        label = "跟随系统",
-                        selected = settings.themeColorMode == THEME_COLOR_SYSTEM,
-                        // 壁纸取色要 Android 12+；低版本点不动（选了也会退回贴纸原色）
-                        enabled = android.os.Build.VERSION.SDK_INT >=
-                            android.os.Build.VERSION_CODES.S,
-                        onClick = {
-                            Haptics.tick(context)
-                            onSetThemeColor(
-                                THEME_COLOR_SYSTEM,
-                                settings.themeSeedColor,
-                                settings.themeTextColor,
-                            )
-                        },
-                    )
+                    // 壁纸取色要 Android 12+；低版本直接不提供该选项
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                        StickerChip(
+                            label = "跟随系统",
+                            selected = settings.themeColorMode == THEME_COLOR_SYSTEM,
+                            onClick = {
+                                Haptics.tick(context)
+                                onSetThemeColor(
+                                    THEME_COLOR_SYSTEM,
+                                    settings.themeSeedColor,
+                                    settings.themeTextColor,
+                                )
+                            },
+                        )
+                    }
                     StickerChip(
                         label = "自定义",
                         selected = settings.themeColorMode == THEME_COLOR_CUSTOM,
@@ -251,13 +250,17 @@ internal fun MineCalendarPage(
             Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 ActionRow(
                     "同步到系统日历",
-                    "写入系统日历「不挂科课表」，随系统日历提醒",
+                    if (entryCount > 0) "写入「不挂科课表」" else "请先导入或添加课程",
                     enabled = entryCount > 0,
                 ) { onSyncCalendar() }
                 CardDivider()
-                ActionRow("清空系统日历中的课程", "撤销同步，仅删除本应用写入的课程") { onClearCalendar() }
+                ActionRow("清空课程日历", "仅删除本应用写入的课程", danger = true) { onClearCalendar() }
                 CardDivider()
-                ActionRow("导出 .ics 文件", "备用：供其他日历应用手动导入", enabled = entryCount > 0) { onExportIcs() }
+                ActionRow(
+                    "导出 .ics 文件",
+                    if (entryCount > 0) "供其他日历应用导入" else "请先导入或添加课程",
+                    enabled = entryCount > 0,
+                ) { onExportIcs() }
             }
         }
 }

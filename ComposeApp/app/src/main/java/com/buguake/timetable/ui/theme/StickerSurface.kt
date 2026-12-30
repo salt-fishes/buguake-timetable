@@ -92,6 +92,7 @@ fun StickerCard(
     shadowColor: Color = stickerShadowColor(),
     shadowOffset: Dp = 2.dp,
     borderWidth: Dp = 1.5.dp,
+    enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -115,6 +116,7 @@ fun StickerCard(
         base.clickable(
             interactionSource = interaction,
             indication = null,
+            enabled = enabled,
             role = Role.Button,
             onClick = onClick,
         )

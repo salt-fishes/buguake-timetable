@@ -74,37 +74,29 @@ fun TodayScreen(
     onAddClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val today = remember { LocalDate.now() }
-    val currentWeek = remember(settings.semesterStart) {
-        WeekCalculator.currentWeek(settings.semesterStartDate, today)
-    }
-    val todayEntries = remember(entries, currentWeek, today, settings.sectionTimes) {
-        entries
-            .filter { it.dayOfWeek == today.dayOfWeek.value && it.isInWeek(currentWeek) }
-            .sortedBy { it.minutesOfDay(settings.sectionTimes)?.first ?: 99 * 60 }
-    }
-    val tomorrow = remember(today) { today.plusDays(1) }
-    val tomorrowWeek = remember(settings.semesterStart, tomorrow) {
-        WeekCalculator.currentWeek(settings.semesterStartDate, tomorrow)
-    }
-    val tomorrowTimes = remember(settings.sectionTimes, settings.comboRules, tomorrow) {
-        settings.sectionTimesOn(tomorrow)
-    }
-    val tomorrowEntries = remember(entries, tomorrowWeek, tomorrow, tomorrowTimes) {
-        entries
-            .filter { it.dayOfWeek == tomorrow.dayOfWeek.value && it.isInWeek(tomorrowWeek) }
-            .sortedBy { it.minutesOfDay(tomorrowTimes)?.first ?: 99 * 60 }
-    }
-    val now = rememberNowMinute()  // 每分钟自动更新
+    val now = rememberNowMinute()  // 每分钟自动更新触发重组，跨午夜后日期随之刷新
+    val today = LocalDate.now()
+    val currentWeek = WeekCalculator.currentWeek(settings.semesterStartDate, today)
+    val hasSemester = settings.semesterStartDate != null
+    val todayTimes = settings.sectionTimesOn(today)
+    val todayEntries = if (!hasSemester) emptyList() else entries
+        .filter { it.dayOfWeek == today.dayOfWeek.value && it.isInWeek(currentWeek) }
+        .sortedBy { it.minutesOfDay(todayTimes)?.first ?: 99 * 60 }
+    val tomorrow = today.plusDays(1)
+    val tomorrowWeek = WeekCalculator.currentWeek(settings.semesterStartDate, tomorrow)
+    val tomorrowTimes = settings.sectionTimesOn(tomorrow)
+    val tomorrowEntries = if (!hasSemester) emptyList() else entries
+        .filter { it.dayOfWeek == tomorrow.dayOfWeek.value && it.isInWeek(tomorrowWeek) }
+        .sortedBy { it.minutesOfDay(tomorrowTimes)?.first ?: 99 * 60 }
     val nowMinutes = now.hour * 60 + now.minute
 
     val ongoing = todayEntries.firstOrNull { e ->
-        val span = e.minutesOfDay(settings.sectionTimes)?.let { (s, en) -> s..en }
+        val span = e.minutesOfDay(todayTimes)?.let { (s, en) -> s..en }
             ?: return@firstOrNull false
         nowMinutes in span
     }
     val next = todayEntries.firstOrNull { e ->
-        val sM = e.minutesOfDay(settings.sectionTimes)?.first ?: 24 * 60
+        val sM = e.minutesOfDay(todayTimes)?.first ?: 24 * 60
         sM > nowMinutes
     }
 
@@ -119,20 +111,14 @@ fun TodayScreen(
                 modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "${today.monthValue} 月 ${today.dayOfMonth} 日",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        WEEKDAY_FULL_NAMES[today.dayOfWeek.value - 1],
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
-                }
-                if (currentWeek >= 1) {
+                Text(
+                    "${today.monthValue}月${today.dayOfMonth}日 ${WEEKDAY_FULL_NAMES[today.dayOfWeek.value - 1]}",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                if (!hasSemester) {
+                    StickerBadge("未设置开学")
+                } else if (currentWeek >= 1) {
                     StickerBadge("第 $currentWeek 周")
                 } else {
                     StickerBadge("未开学")
@@ -165,6 +151,7 @@ fun TodayScreen(
                         tomorrowLabel = WEEKDAY_FULL_NAMES[tomorrow.dayOfWeek.value - 1],
                         tomorrowEntries = tomorrowEntries,
                         tomorrowTimes = tomorrowTimes,
+                        onAddClick = onAddClick,
                     )
                 }
             }
@@ -193,7 +180,7 @@ fun TodayScreen(
                         },
                         label = "ongoingHero",
                     ) { e ->
-                        e?.let { OngoingCard(it, settings, nowMinutes, onClick = { onCourseClick(it) }) }
+                        e?.let { OngoingCard(it, todayTimes, nowMinutes, onClick = { onCourseClick(it) }) }
                     }
                 }
                 item {
@@ -220,7 +207,7 @@ fun TodayScreen(
                     ) { e ->
                         e?.let { n ->
                             if (ongoing == null || ongoing.entryId != n.entryId) {
-                                NextCard(n, settings, nowMinutes, onClick = { onCourseClick(n) })
+                                NextCard(n, todayTimes, nowMinutes, onClick = { onCourseClick(n) })
                             }
                         }
                     }
@@ -255,7 +242,7 @@ fun TodayScreen(
                 items(todayEntries, key = { it.entryId }) { e ->
                     TimelineCard(
                         e = e,
-                        settings = settings,
+                        sectionTimes = todayTimes,
                         nowMinutes = nowMinutes,
                         onClick = { onCourseClick(e) },
                         modifier = Modifier.animateItem(),
@@ -294,13 +281,7 @@ private fun NoTimetableCard(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
             )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "导入教务课表，或先手动添加第一门课",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(16.dp))
             StickerButton(
                 text = "导入课表",
                 onClick = onImportClick,
@@ -325,6 +306,7 @@ private fun EmptyTodayCard(
     tomorrowLabel: String,
     tomorrowEntries: List<EntryWithCourse>,
     tomorrowTimes: List<com.buguake.timetable.data.SectionTime>,
+    onAddClick: () -> Unit,
 ) {
     StickerCard(
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -347,13 +329,7 @@ private fun EmptyTodayCard(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
             )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "好好休息，或者安排点自己的事",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -389,6 +365,14 @@ private fun EmptyTodayCard(
                     )
                 }
             }
+            Spacer(Modifier.height(14.dp))
+            StickerButton(
+                text = "添加课程",
+                onClick = onAddClick,
+                icon = SketchAdd,
+                variant = StickerButtonVariant.Secondary,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
@@ -396,13 +380,13 @@ private fun EmptyTodayCard(
 @Composable
 private fun OngoingCard(
     e: EntryWithCourse,
-    settings: ScheduleSettings,
+    sectionTimes: List<com.buguake.timetable.data.SectionTime>,
     nowMinutes: Int,
     onClick: () -> Unit,
 ) {
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val (container, onContainer) = courseBlockColors(e.colorIndex, dark)
-    val span = e.minutesOfDay(settings.sectionTimes)
+    val span = e.minutesOfDay(sectionTimes)
     StickerCard(
         modifier = Modifier.fillMaxWidth(),
         containerColor = container,
@@ -482,7 +466,7 @@ private fun OngoingCard(
                         color = onContainer,
                     )
                     Text(
-                        " 分钟 · ${TimeUtils.hm(LocalTime.of(span.second / 60, span.second % 60))} 下课",
+                        " 分钟",
                         style = MaterialTheme.typography.labelMedium,
                         color = onContainer.copy(alpha = 0.85f),
                     )
@@ -495,12 +479,12 @@ private fun OngoingCard(
 @Composable
 private fun NextCard(
     e: EntryWithCourse,
-    settings: ScheduleSettings,
+    sectionTimes: List<com.buguake.timetable.data.SectionTime>,
     nowMinutes: Int,
     onClick: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
-    val sM = e.minutesOfDay(settings.sectionTimes)?.first ?: 24 * 60
+    val sM = e.minutesOfDay(sectionTimes)?.first ?: 24 * 60
     val dark = cs.surface.luminance() < 0.5f
     val (tileBg, tileFg) = courseBlockColors(e.colorIndex, dark)
     StickerCard(
@@ -551,11 +535,7 @@ private fun NextCard(
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        buildString {
-                            append(sectionLabel(e)).append(" · ")
-                            append(e.shortLocation.ifBlank { "未排地点" })
-                            if (e.teacher.isNotBlank()) append(" · ").append(e.teacher)
-                        },
+                        courseInfoLine(e),
                         style = MaterialTheme.typography.bodySmall,
                         color = cs.onSurfaceVariant,
                         maxLines = 2,
@@ -570,12 +550,12 @@ private fun NextCard(
 @Composable
 private fun TimelineCard(
     e: EntryWithCourse,
-    settings: ScheduleSettings,
+    sectionTimes: List<com.buguake.timetable.data.SectionTime>,
     nowMinutes: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val span = e.minutesOfDay(settings.sectionTimes)
+    val span = e.minutesOfDay(sectionTimes)
     val endMinutes = span?.second ?: 0
     val finished = span != null && nowMinutes > endMinutes
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
@@ -630,11 +610,7 @@ private fun TimelineCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    buildString {
-                        append(sectionLabel(e)).append(" · ")
-                        append(e.shortLocation.ifBlank { "未排地点" })
-                        if (e.teacher.isNotBlank()) append(" · ").append(e.teacher)
-                    },
+                    courseInfoLine(e),
                     style = MaterialTheme.typography.bodySmall,
                     color = onContainer.copy(alpha = 0.82f),
                     maxLines = 2,
@@ -655,3 +631,10 @@ private fun TimelineCard(
 
 private fun sectionLabel(e: EntryWithCourse): String =
     if (e.sectionRangeLabel.isBlank()) "" else e.sectionRangeLabel
+
+private fun courseInfoLine(e: EntryWithCourse): String =
+    listOf(
+        sectionLabel(e),
+        e.shortLocation.ifBlank { "未排地点" },
+        e.teacher,
+    ).filter { it.isNotBlank() }.joinToString(" · ")

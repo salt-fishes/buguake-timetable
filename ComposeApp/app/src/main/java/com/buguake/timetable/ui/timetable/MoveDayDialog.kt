@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -59,38 +60,29 @@ fun MoveDayDialog(
     val fromDay = fromDate.dayOfWeek.value
     val toDay = toDate.dayOfWeek.value
     val sameSlot = fromWeek == toWeek && fromDay == toDay
+    val outOfTerm = fromWeek < 1 || toWeek < 1
 
     StickerDialog(
         onDismissRequest = onDismiss,
         title = "按日期调课",
         confirmText = "确认调课",
         dismissText = "取消",
-        confirmEnabled = !sameSlot,
+        confirmEnabled = !sameSlot && !outOfTerm,
         onConfirm = { onConfirm(fromWeek, fromDay, toWeek, toDay) },
         content = {
-            DateSlot("把哪一天的课调走？", fromDate, fromWeek) { pickingFrom = true }
-            Row(
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                modifier = Modifier.padding(vertical = 2.dp),
-            ) {
-                androidx.compose.material3.Icon(
-                    com.buguake.timetable.ui.theme.SketchArrowForward,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(end = 4.dp).size(16.dp),
-                )
-                Text(
-                    "调到",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            DateSlot("原日期", fromDate, fromWeek) { pickingFrom = true }
+            Spacer(Modifier.padding(top = 8.dp))
+            DateSlot("目标日期", toDate, toWeek) { pickingTo = true }
+            val hint = when {
+                outOfTerm -> "日期在学期外，无法调课"
+                sameSlot -> "原日期与目标日期相同"
+                else -> "目标日期已有的课程会被直接覆盖。"
             }
-            DateSlot("调到哪一天？", toDate, toWeek) { pickingTo = true }
             Text(
-                "落点当天已有的课程会被直接覆盖。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 8.dp),
+                hint,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(top = 10.dp),
             )
         },
     )
@@ -113,8 +105,8 @@ private fun DateSlot(label: String, date: LocalDate, week: Int, onPick: () -> Un
     )
     val slotShape = RoundedCornerShape(14.dp)
     Text(
-        "${date.format(DATE_FMT)} ${WEEKDAY_SHORT_NAMES[date.dayOfWeek.value - 1]} · 第 $week 周" +
-            if (week < 1) "（学期外）" else "",
+        "${date.format(DATE_FMT)} ${WEEKDAY_SHORT_NAMES[date.dayOfWeek.value - 1]} · " +
+            if (week < 1) "学期外" else "第 $week 周",
         style = MaterialTheme.typography.bodyLarge,
         fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.primary,

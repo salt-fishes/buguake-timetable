@@ -2,15 +2,22 @@ package com.buguake.timetable.ui.shell
 
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import com.buguake.timetable.data.EntryWithCourse
 import com.buguake.timetable.data.ScheduleRepository
 import com.buguake.timetable.data.ScheduleSettings
@@ -18,6 +25,7 @@ import com.buguake.timetable.data.SettingsRepository
 import com.buguake.timetable.data.WEEKDAY_SHORT_NAMES
 import com.buguake.timetable.data.AppRefresh
 import com.buguake.timetable.ui.theme.Haptics
+import com.buguake.timetable.ui.theme.StickerChip
 import com.buguake.timetable.ui.theme.StickerDialog
 import com.buguake.timetable.ui.timetable.AddCourseSheet
 import com.buguake.timetable.ui.timetable.CourseDetailSheet
@@ -47,6 +55,11 @@ internal fun TimetableSheetsHost(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    // 保存/删除期间禁用按钮：等落库成功后再关闭弹层，失败保留用户输入
+    var addSaving by remember { mutableStateOf(false) }
+    var editSaving by remember { mutableStateOf(false) }
+    LaunchedEffect(uiState.editingEntry?.entryId) { editSaving = false }
+    LaunchedEffect(uiState.showAddCourse) { if (uiState.showAddCourse) addSaving = false }
 
     // ---- 按日期调课弹窗：选「被调日期 → 调到日期」，落点直接覆盖（无独立页面） ----
     if (uiState.showMoveCourse) {
@@ -82,7 +95,7 @@ internal fun TimetableSheetsHost(
             val result = runCatching {
                 withContext(Dispatchers.IO) {
                     if (copyFrom != null) {
-                        // 复制现有课表：结构原样复制，周次重置整学期
+                        // 复制现有课表：结构原样复制，沿用源课表的开学日与周数
                         val src = scheduleRepo.getTimetable(copyFrom)
                             ?: throw IllegalStateException("源课表不存在")
                         scheduleRepo.copyTimetable(
@@ -161,25 +174,44 @@ internal fun TimetableSheetsHost(
         }
     }
     uiState.pendingMove?.let { m ->
+        // 0 = 未选（必须明确选择）；true = 仅本周；false = 以后每周
+        var scopeChoice by remember(m.entry.entryId, m.day, m.start, m.end, m.week) {
+            mutableStateOf<Boolean?>(null)
+        }
         StickerDialog(
             onDismissRequest = { uiState.pendingMove = null },
             title = "调整课程",
-            text = "把《${m.entry.courseName}》移到${WEEKDAY_SHORT_NAMES[m.day - 1]} 第 ${m.start}-${m.end} 节。调整范围是？",
-            confirmText = "以后每周",
-            dismissText = "仅本周",
+            text = "把《${m.entry.courseName}》移到${WEEKDAY_SHORT_NAMES[m.day - 1]} 第 ${m.start}-${m.end} 节。",
+            confirmText = "确认调课",
+            dismissText = "取消",
+            confirmEnabled = scopeChoice != null,
             onConfirm = {
-                uiState.pendingMove = null
-                scope.launch { performMove(m, false) }
-            },
-            onDismiss = {
-                uiState.pendingMove = null
-                scope.launch { performMove(m, true) }
+                scopeChoice?.let { thisWeekOnly ->
+                    uiState.pendingMove = null
+                    scope.launch { performMove(m, thisWeekOnly) }
+                }
             },
             content = {
-                TextButton(
-                    onClick = { uiState.pendingMove = null },
-                    modifier = Modifier.align(Alignment.End),
-                ) { Text("取消") }
+                Text(
+                    "调整范围",
+                    style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
+                    color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(top = 4.dp),
+                ) {
+                    StickerChip(
+                        label = "仅本周",
+                        selected = scopeChoice == true,
+                        onClick = { scopeChoice = true },
+                    )
+                    StickerChip(
+                        label = "以后每周",
+                        selected = scopeChoice == false,
+                        onClick = { scopeChoice = false },
+                    )
+                }
             },
         )
     }
@@ -191,13 +223,20 @@ internal fun TimetableSheetsHost(
             onEdit = { uiState.editingEntry = it },
             onDelete = { entry ->
                 scope.launch {
-                    withContext(Dispatchers.IO) {
-                        scheduleRepo.deleteEntry(entry.entryId)
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            scheduleRepo.deleteEntry(entry.entryId)
+                        }
+                    }.onSuccess {
+                        uiState.selectedEntry = null
+                        AppRefresh.onDataChanged(context)
+                        Haptics.heavy(context)  // 删除课程强反馈
+                        showSnackbar("已删除本节")
+                    }.onFailure { err ->
+                        if (err is kotlinx.coroutines.CancellationException) throw err
+                        showSnackbar("删除失败：${err.message ?: "未知错误"}")
                     }
-                    AppRefresh.onDataChanged(context)
                 }
-                Haptics.heavy(context)  // 删除课程强反馈
-                showSnackbar("已删除本节")
             },
             onDismiss = { uiState.selectedEntry = null },
         )
@@ -207,33 +246,54 @@ internal fun TimetableSheetsHost(
     uiState.editingEntry?.let { e ->
         CourseEditSheet(
             entry = e,
+            saving = editSaving,
             onSave = { name, teacher, campus, building, room ->
-                scope.launch {
-                    runCatching {
-                        withContext(Dispatchers.IO) {
-                            if (name != e.courseName) scheduleRepo.renameCourse(e.courseId, name)
-                            scheduleRepo.updateEntryInfo(e.entryId, teacher, campus, building, room)
+                if (!editSaving) {
+                    editSaving = true
+                    scope.launch {
+                        runCatching {
+                            withContext(Dispatchers.IO) {
+                                if (name != e.courseName) scheduleRepo.renameCourse(e.courseId, name)
+                                scheduleRepo.updateEntryInfo(e.entryId, teacher, campus, building, room)
+                            }
+                        }.onSuccess {
+                            editSaving = false
+                            uiState.editingEntry = null
+                            AppRefresh.onDataChanged(context)
+                            Haptics.click(context)  // 保存成功触感
+                            showSnackbar("已保存")
+                        }.onFailure { err ->
+                            editSaving = false
+                            if (err is kotlinx.coroutines.CancellationException) throw err
+                            showSnackbar("保存失败：${err.message ?: "未知错误"}")
                         }
-                    }.onSuccess {
-                        AppRefresh.onDataChanged(context)
-                        Haptics.click(context)  // 保存成功触感
-                        showSnackbar("已保存")
-                    }.onFailure {
-                        showSnackbar("保存失败：${it.message ?: "未知错误"}")
                     }
                 }
             },
             onDelete = { entry ->
-                scope.launch {
-                    withContext(Dispatchers.IO) {
-                        scheduleRepo.deleteEntry(entry.entryId)
+                if (!editSaving) {
+                    editSaving = true
+                    scope.launch {
+                        runCatching {
+                            withContext(Dispatchers.IO) {
+                                scheduleRepo.deleteEntry(entry.entryId)
+                            }
+                        }.onSuccess {
+                            editSaving = false
+                            uiState.editingEntry = null
+                            uiState.selectedEntry = null
+                            AppRefresh.onDataChanged(context)
+                            Haptics.heavy(context)  // 删除课程强反馈
+                            showSnackbar("已删除本节")
+                        }.onFailure { err ->
+                            editSaving = false
+                            if (err is kotlinx.coroutines.CancellationException) throw err
+                            showSnackbar("删除失败：${err.message ?: "未知错误"}")
+                        }
                     }
-                    AppRefresh.onDataChanged(context)
                 }
-                Haptics.heavy(context)  // 删除课程强反馈
-                showSnackbar("已删除本节")
             },
-            onDismiss = { uiState.editingEntry = null },
+            onDismiss = { if (!editSaving) uiState.editingEntry = null },
         )
     }
 
@@ -248,31 +308,40 @@ internal fun TimetableSheetsHost(
             sectionsPerDay = settings.sectionsPerDay,
             prefillDay = uiState.addCoursePrefill?.first,
             prefillSection = uiState.addCoursePrefill?.second,
-            onSave = { name, teacher, location, day, s, e, weeks ->
-                scope.launch {
-                    runCatching {
-                        withContext(Dispatchers.IO) {
-                            scheduleRepo.addEntry(
-                                settings.timetableId,
-                                name, teacher,
-                                campus = "", building = "", room = location,
-                                day, s, e, weeks,
-                            )
+            saving = addSaving,
+            onSave = { name, teacher, campus, building, room, day, s, e, weeks ->
+                if (!addSaving) {
+                    addSaving = true
+                    scope.launch {
+                        runCatching {
+                            withContext(Dispatchers.IO) {
+                                scheduleRepo.addEntry(
+                                    settings.timetableId,
+                                    name, teacher,
+                                    campus = campus, building = building, room = room,
+                                    day, s, e, weeks,
+                                )
+                            }
+                        }.onSuccess {
+                            addSaving = false
+                            uiState.showAddCourse = false
+                            uiState.addCoursePrefill = null
+                            AppRefresh.onDataChanged(context)
+                            Haptics.click(context)  // 添加成功触感
+                            showSnackbar("已添加：$name")
+                        }.onFailure { err ->
+                            addSaving = false
+                            if (err is kotlinx.coroutines.CancellationException) throw err
+                            showSnackbar("添加失败：${err.message ?: "未知错误"}")
                         }
-                    }.onSuccess {
-                        AppRefresh.onDataChanged(context)
-                        Haptics.click(context)  // 添加成功触感
-                        showSnackbar("已添加：$name")
-                    }.onFailure {
-                        showSnackbar("添加失败：${it.message ?: "未知错误"}")
                     }
                 }
-                uiState.showAddCourse = false
-                uiState.addCoursePrefill = null
             },
             onDismiss = {
-                uiState.showAddCourse = false
-                uiState.addCoursePrefill = null
+                if (!addSaving) {
+                    uiState.showAddCourse = false
+                    uiState.addCoursePrefill = null
+                }
             },
         )
     }

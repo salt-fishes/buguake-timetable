@@ -387,7 +387,7 @@ fun CampusUnlockScreen(
                     showSnackbar(if (justRegistered) "注册成功，门锁已同步" else "登录成功")
                 }
                 else -> {
-                    password = ""
+                    // 先保留密码：选择框取消时无需重新输入
                     schoolPicker = schools
                 }
             }
@@ -684,12 +684,12 @@ fun CampusUnlockScreen(
                                     SketchInfo,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(13.dp),
+                                    modifier = Modifier.size(15.dp),
                                 )
-                                Spacer(Modifier.width(5.dp))
+                                Spacer(Modifier.width(6.dp))
                                 Text(
-                                    "首次开锁需扫描",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    "首次开锁需扫描 · 查看说明",
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.primary,
                                 )
                             }
@@ -730,7 +730,7 @@ fun CampusUnlockScreen(
                         },
                     )
                     UnlockSwitchRow(
-                        icon = SketchLogout,
+                        icon = SketchArrowForward,
                         title = "开门后自动退出",
                         checked = autoExit,
                         onCheckedChange = { want ->
@@ -800,14 +800,19 @@ fun CampusUnlockScreen(
         StickerDialog(
             onDismissRequest = { schoolPicker = null; busy = false },
             title = "选择学校",
-            confirmText = "取消",
+            confirmText = "关闭",
             dismissText = null,
             onConfirm = { schoolPicker = null; busy = false },
             content = {
+                Text(
+                    "该账号绑定了多个学校，请选择本次要进入的学校：",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
                 schools.forEach { school ->
-                    Text(
-                        school.name,
-                        style = MaterialTheme.typography.bodyLarge,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
@@ -816,7 +821,19 @@ fun CampusUnlockScreen(
                                 pickSchool(school)
                             }
                             .padding(vertical = 10.dp, horizontal = 4.dp),
-                    )
+                    ) {
+                        Icon(
+                            SketchChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            school.name,
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                    }
                 }
             },
         )
@@ -887,8 +904,3 @@ private fun syncTimeText(at: Long): String {
         else -> "${minutes / (60 * 24)} 天前同步"
     }
 }
-
-/**
- * 页面表面层：自定义背景透出时透明，否则铺纸面 surface；
- * 内容为单列可滚动布局（不再用内层 Scaffold，避免多层嵌套测量）。
- */

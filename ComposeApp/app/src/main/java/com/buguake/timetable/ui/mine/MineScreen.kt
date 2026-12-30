@@ -185,13 +185,7 @@ fun MineScreen(
                 "我的",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(top = 8.dp),
-            )
-            Text(
-                "学期设置 · 外观 · 提醒与数据",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 2.dp, bottom = 4.dp),
+                modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
             )
         }
 
@@ -287,7 +281,7 @@ fun MineScreen(
         StickerCard(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 StickerButton(
-                    text = "导入课表（教务网页导入）",
+                    text = "导入课表",
                     onClick = onImport,
                     icon = SketchCalendar,
                     modifier = Modifier
@@ -308,16 +302,16 @@ fun MineScreen(
                     if (settings.remindEnabled) {
                         val ahead = if (settings.remindMinutesBefore == 0) "准点提醒"
                         else "提前 ${settings.remindMinutesBefore} 分钟"
-                        "已开启 · $ahead · 点击查看权限与诊断"
+                        "已开启 · $ahead"
                     } else {
-                        "已关闭 · 点击进入设置"
+                        "已关闭"
                     },
                     icon = SketchBell,
                 ) { Haptics.tick(context); onOpenReminders() }
                 CardDivider()
                 ActionRow(
                     "桌面小组件",
-                    "2×2 / 3×2 / 4×2（今明双栏）三种尺寸，分别绑定课表",
+                    "三种尺寸，可分别绑定课表",
                     icon = SketchStar,
                 ) { Haptics.tick(context); onOpenWidgetBind() }
             }
@@ -334,7 +328,7 @@ fun MineScreen(
                 ) { Haptics.tick(context); onOpenTimetableManage() }
                 CardDivider()
                 ActionRow(
-                    "课表对比（实验性）",
+                    "课表对比",
                     "勾选多张课表，找共同空闲时间",
                     icon = SketchSearch,
                 ) { Haptics.tick(context); onOpenCompare() }
@@ -369,7 +363,7 @@ fun MineScreen(
                     icon = SketchInfo,
                 ) { onOpenAbout() }
                 CardDivider()
-                ActionRow("隐私政策", trailing = "无广告", icon = SketchLock) { onOpenPrivacy() }
+                ActionRow("隐私政策", icon = SketchLock) { onOpenPrivacy() }
             }
         }
         }  // if (detailPage == MinePage.Main) 一级页：学期 / 常用 / 更多设置
@@ -472,7 +466,7 @@ fun MineScreen(
                     }
                 }
                 Text(
-                    "选「仅本周/以后每周」后，拖动课程块将直接按该范围调整，不再询问。",
+                    "选中后拖动课程直接按该范围调整，不再询问。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp),

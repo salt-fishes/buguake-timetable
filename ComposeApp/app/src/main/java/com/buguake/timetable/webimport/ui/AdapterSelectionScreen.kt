@@ -41,56 +41,57 @@ fun AdapterSelectionScreen(
         Box(Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 40.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             items(school.adapters, key = { it.adapterId }) { adapter ->
                 StickerCard(
                     onClick = { onSelectAdapter(adapter) },
                     // 取脚本期间不再接受点击：否则会并发触发两次导入流程
+                    enabled = !loading,
                     modifier = Modifier.fillMaxWidth().alpha(if (loading) 0.55f else 1f),
                     shadowOffset = 2.dp,
                 ) {
                     Column(Modifier.padding(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                adapter.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.weight(1f),
-                            )
-                            StickerBadge(adapter.category.label)
-                        }
+                        Text(
+                            adapter.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                         if (adapter.description.isNotBlank()) {
                             Text(
                                 adapter.description,
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(top = 4.dp),
                                 maxLines = 3,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        Text(
-                            buildString {
-                                append("维护者：${adapter.maintainer.ifBlank { "社区" }}")
-                                if (adapter.importUrl.isNotBlank()) append(" · 有默认入口")
-                                else append(" · 需自行输入教务网址")
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 6.dp),
-                        )
+                        val meta = buildList {
+                            adapter.maintainer.takeIf { it.isNotBlank() }?.let { add("维护者 $it") }
+                            if (adapter.importUrl.isBlank()) add("需填写教务网址")
+                        }.joinToString(" · ")
+                        if (meta.isNotBlank()) {
+                            Text(
+                                meta,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 6.dp),
+                            )
+                        }
                     }
                 }
             }
         }
 
-        // 点适配器后要先把脚本拿到手（首次是联网下载，几秒内界面毫无变化会像"点了没反应"）：
-        // 这里给明确的进度反馈，配合 Card 的 enabled=false 挡住重复点击
+        // 点适配器后要先把脚本拿到手（首次是联网下载）：给出明确进度反馈并拦截底层点击
         if (loading) {
             Surface(
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                onClick = {},
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 Column(
@@ -101,12 +102,6 @@ fun AdapterSelectionScreen(
                     CircularProgressIndicator(modifier = Modifier.size(36.dp), strokeWidth = 3.dp)
                     Spacer(Modifier.height(14.dp))
                     Text("正在准备导入脚本…", style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        "首次使用需联网下载该学校的适配器",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
                 }
             }
         }

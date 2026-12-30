@@ -87,13 +87,18 @@ class SettingsRepository private constructor(context: Context) :
         }
     }
 
-    private fun merged(): ScheduleSettings {
-        val tt = activeTimetable
+    private fun merged(): ScheduleSettings = merge(prefsSettings, activeTimetable, activeComboRules)
+
+    private fun merge(
+        prefsSettings: ScheduleSettings,
+        tt: TimetableEntity?,
+        ruleEntities: List<ComboScheduleRuleEntity>,
+    ): ScheduleSettings {
         val base = prefsSettings
         // 作息按活动课表派生：课表未单独设置（0/空）时继承全局偏好
         val perDay = tt?.sectionsPerDay?.takeIf { it in 4..16 } ?: base.sectionsPerDay
         val baseTimes = sectionTimesFor(tt?.sectionTimesCsv, perDay, base.sectionTimes)
-        val rules = activeComboRules.map { r ->
+        val rules = ruleEntities.map { r ->
             ComboScheduleRule(
                 comboName = r.comboName,
                 ruleName = r.ruleName,
@@ -115,6 +120,18 @@ class SettingsRepository private constructor(context: Context) :
             timetableId = tt?.id ?: 0L,
             timetableName = tt?.name ?: "",
         )
+    }
+
+    /**
+     * 提醒重排/开机广播等后台路径专用：等待首读完成，并直接从最新偏好与 Room 组装设置，
+     * 避免写入后监听器尚未回调时 `current` 仍是旧值（例如刚打开提醒却被重排成关闭）。
+     */
+    suspend fun freshSnapshot(): ScheduleSettings {
+        awaitReady()
+        val id = _activeTimetableId.value
+        val tt = runCatching { dao.getTimetable(id) }.getOrNull()
+        val rules = runCatching { dao.getComboRules(id) }.getOrDefault(emptyList())
+        return merge(readPrefs(), tt, rules)
     }
 
     private fun recompute() {

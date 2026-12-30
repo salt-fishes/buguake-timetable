@@ -67,17 +67,18 @@ fun LaundryHome(
         scope.launch {
             loading = true
             loadError = null
-            runCatching { client.storeInfo(d) }
-                .onSuccess {
-                    info = it
-                    store.saveStoreInfo(d.id, it)
-                }
-                .onFailure { e ->
-                    loadError = e.message
-                    if (info == null) info = store.loadStoreInfo(d.id)
-                }
-            loading = false
-            onInfoLoaded(info)
+            try {
+                info = client.storeInfo(d)
+                store.saveStoreInfo(d.id, info!!)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                loadError = e.message ?: "网络请求失败"
+                if (info == null) info = store.loadStoreInfo(d.id)
+            } finally {
+                loading = false
+                onInfoLoaded(info)
+            }
         }
     }
 
@@ -114,19 +115,21 @@ fun LaundryHome(
                 CampusEmptyState(
                     icon = LaundryIcon,
                     title = "还没有选择门店",
+                    hint = "选择学校附近门店查看空闲洗衣机",
                     actionLabel = "选择门店",
                     onAction = onPickStore,
                 )
             } else {
-                loadError?.let { err ->
+                val houses = info?.houses.orEmpty()
+                // 有缓存楼栋时在线失败仍保留列表，只在顶部提示一次；无缓存时由中央错误态展示
+                if (loadError != null && houses.isNotEmpty()) {
                     Text(
-                        err,
+                        loadError.orEmpty(),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )
                 }
-                val houses = info?.houses.orEmpty()
                 if (info == null && loading) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -157,9 +160,13 @@ fun LaundryHome(
                             }
                         }
                     } else {
-                        EmptyHint(loadError ?: "该门店暂无楼栋信息，试试换一家门店", actionLabel = "换门店") {
-                            onPickStore()
-                        }
+                        EmptyHint(
+                            text = loadError ?: "该门店暂无楼栋信息",
+                            actionLabel = "重试",
+                            action = { loadInfo() },
+                            secondaryLabel = "换门店",
+                            secondaryAction = onPickStore,
+                        )
                     }
                 } else {
                     LazyColumn(
@@ -223,11 +230,17 @@ private fun HouseCard(h: LaundryHouse, highlighted: Boolean, onClick: () -> Unit
 }
 
 @Composable
-private fun EmptyHint(text: String, actionLabel: String, action: () -> Unit) {
+private fun EmptyHint(
+    text: String,
+    actionLabel: String,
+    action: () -> Unit,
+    secondaryLabel: String? = null,
+    secondaryAction: (() -> Unit)? = null,
+) {
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(top = 80.dp),
+            .padding(top = 80.dp, start = 16.dp, end = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
@@ -235,17 +248,26 @@ private fun EmptyHint(text: String, actionLabel: String, action: () -> Unit) {
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 32.dp),
+            modifier = Modifier.padding(horizontal = 16.dp),
         )
         Spacer(Modifier.height(16.dp))
-        StickerButton(text = actionLabel, onClick = action)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            StickerButton(text = actionLabel, onClick = action)
+            if (secondaryLabel != null && secondaryAction != null) {
+                StickerButton(
+                    text = secondaryLabel,
+                    onClick = secondaryAction,
+                    variant = StickerButtonVariant.Secondary,
+                )
+            }
+        }
     }
 }
 
 /**
  * 洗衣房 · 设备状态页（洗衣机/烘干机等多分类，随门店动态渲染）。
  *
- * - 首次进入逐分类拉全（每类各自分页，翻到空页为止）；15s 轮询只重拉当前选中分类；
+ * - 首次进入逐分类拉全（每类各自分页，翻到空页为止）；60s 轮询只重拉当前选中分类；
  * - 剩余时间为本地倒计时，不做每秒请求；
  * - 仅页面组合存活（可见）时轮询，本模块无任何后台任务。
  */
@@ -267,6 +289,8 @@ fun LaundryDevices(
     val fetchAtMs = remember { mutableStateMapOf<Int, Long>() }
     var loading by remember { mutableStateOf(categories.isNotEmpty()) }
     var refreshing by remember { mutableStateOf(false) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    var reloadTick by remember { mutableStateOf(0) }
     var tick by remember { mutableStateOf(0) }
 
     val currentCategory = categories.getOrNull(selected) ?: categories.firstOrNull()
@@ -293,7 +317,13 @@ fun LaundryDevices(
 
     /** 拉取某分类；返回失败文案（成功为 null）。notifyError 仅在手动刷新时弹 Toast，轮询静默。 */
     suspend fun fetchCategory(catId: Int, notifyError: Boolean = false): String? {
-        val res = runCatching { client.pagedDevices(info.storeId, house.id, catId) }
+        val res = try {
+            Result.success(client.pagedDevices(info.storeId, house.id, catId))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
         res.onSuccess { list ->
             devices[catId] = list
             fetchAtMs[catId] = System.currentTimeMillis()
@@ -305,8 +335,8 @@ fun LaundryDevices(
         return err
     }
 
-    // 首次进入：缓存快照先上屏，再逐分类拉全；全部失败且无缓存时只提示一次
-    LaunchedEffect(house.id) {
+    // 首次进入：缓存快照先上屏，再逐分类拉全；全部失败且无缓存时区分错误态并提示一次
+    LaunchedEffect(house.id, reloadTick) {
         store.loadSnapshot(info.storeId, house.id)?.let { (cached, at) ->
             if (devices.isEmpty() && cached.isNotEmpty()) {
                 cached.groupBy { it.categoryId }.forEach { (k, v) ->
@@ -316,13 +346,16 @@ fun LaundryDevices(
                 loading = false
             }
         }
+        if (devices.values.all { it.isEmpty() }) loading = true
         var firstError: String? = null
         categories.forEach { cat ->
             fetchCategory(cat.id)?.let { if (firstError == null) firstError = it }
         }
         loading = false
         if (firstError != null && devices.values.all { it.isEmpty() }) {
-            showSnackbar(firstError ?: "网络请求失败")
+            loadError = firstError
+        } else {
+            loadError = null
         }
     }
 
@@ -376,7 +409,7 @@ fun LaundryDevices(
                 items(categories.size) { i ->
                     val cat = categories[i]
                     val list = devices[cat.id].orEmpty()
-                    val idle = list.count { it.status == DeviceStatus.IDLE }
+                    val idle = list.count { it.status == DeviceStatus.IDLE && it.online }
                     StickerChip(
                         label = "${cat.name} $idle/${list.size}",
                         selected = i == selected,
@@ -404,6 +437,15 @@ fun LaundryDevices(
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
+        } else if (list.isEmpty() && loadError != null) {
+            EmptyHint(
+                text = "加载失败：${loadError.orEmpty()}",
+                actionLabel = "重试",
+                action = {
+                    loadError = null
+                    reloadTick++
+                },
+            )
         } else if (list.isEmpty()) {
             Text(
                 "本楼暂无${currentCategory?.name ?: "设备"}",

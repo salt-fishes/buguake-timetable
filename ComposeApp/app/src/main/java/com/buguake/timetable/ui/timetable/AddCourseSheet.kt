@@ -56,8 +56,9 @@ fun AddCourseSheet(
     sectionsPerDay: Int = 12,
     prefillDay: Int? = null,
     prefillSection: Int? = null,
+    saving: Boolean = false,
     onSave: (
-        name: String, teacher: String, location: String,
+        name: String, teacher: String, campus: String, building: String, room: String,
         dayOfWeek: Int, startSection: Int?, endSection: Int?, weeks: List<Int>,
     ) -> Unit,
     onDismiss: () -> Unit,
@@ -68,7 +69,9 @@ fun AddCourseSheet(
     val defaultMax = maxWeek.coerceIn(1, allWeeksRange.last)
     var name by rememberSaveable { mutableStateOf("") }
     var teacher by rememberSaveable { mutableStateOf("") }
-    var location by rememberSaveable { mutableStateOf("") }
+    var campus by rememberSaveable { mutableStateOf("") }
+    var building by rememberSaveable { mutableStateOf("") }
+    var room by rememberSaveable { mutableStateOf("") }
     // 默认落在今天；从网格长按进入时使用预填落点
     var day by rememberSaveable {
         mutableIntStateOf((prefillDay ?: LocalDate.now().dayOfWeek.value).coerceIn(1, 7))
@@ -129,11 +132,25 @@ fun AddCourseSheet(
                     )
                 }
                 StaggerIn(3) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        StickerTextField(
+                            value = campus,
+                            onValueChange = { campus = it },
+                            placeholder = "校区（选填）",
+                            modifier = Modifier.weight(1f),
+                        )
+                        StickerTextField(
+                            value = building,
+                            onValueChange = { building = it },
+                            placeholder = "楼号（选填）",
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                     StickerTextField(
-                        value = location,
-                        onValueChange = { location = it },
-                        placeholder = "地点（校区/楼号/教室，如：下沙 环宇楼 A404）",
-                        modifier = Modifier.fillMaxWidth(),
+                        value = room,
+                        onValueChange = { room = it },
+                        placeholder = "教室（选填）",
+                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
                     )
                 }
 
@@ -203,9 +220,8 @@ fun AddCourseSheet(
                             modifier = Modifier.weight(1f),
                         )
                         Text(
-                            "已选 ${selectedWeeks.size} 周" +
-                                if (defaultMax < allWeeksRange.last) " · 默认至第 ${defaultMax} 周" else "",
-                            style = MaterialTheme.typography.labelSmall,
+                            "已选 ${selectedWeeks.size} 周",
+                            style = MaterialTheme.typography.labelMedium,
                             color = if (selectedWeeks.isEmpty()) MaterialTheme.colorScheme.error
                             else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -240,8 +256,8 @@ fun AddCourseSheet(
                     }
                     if (selectedWeeks.isEmpty()) {
                         Text(
-                            "请至少选择 1 周，否则保存后课程不会出现在课表里",
-                            style = MaterialTheme.typography.labelSmall,
+                            "至少选择 1 周",
+                            style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.error,
                             modifier = Modifier.padding(top = 4.dp),
                         )
@@ -261,20 +277,20 @@ fun AddCourseSheet(
                 StickerButton(
                     text = "取消",
                     onClick = onDismiss,
+                    enabled = !saving,
                     variant = StickerButtonVariant.Secondary,
                 )
                 Spacer(Modifier.weight(1f))
                 StickerButton(
-                    text = "保存",
-                    enabled = canSave,
+                    text = if (saving) "保存中…" else "保存",
+                    enabled = canSave && !saving,
                     onClick = {
-                        if (canSave) {
+                        if (canSave && !saving) {
                             onSave(
-                                name.trim(), teacher, location, day,
+                                name.trim(), teacher, campus, building, room, day,
                                 startSec, endSec, selectedWeeks.sorted(),
                             )
                         }
-                        onDismiss()
                     },
                 )
             }

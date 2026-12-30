@@ -43,6 +43,9 @@ fun CampusExamFeature(
     var index by remember { mutableStateOf(indexStore.loadCached()) }
     var loading by remember { mutableStateOf(index == null) }
     var indexError by remember { mutableStateOf<String?>(null) }
+    // 入口信息用 Compose state 镜像：修改网址/选校后设置页立即刷新（SharedPreferences 属性本身不触发重组）
+    var entryName by remember { mutableStateOf(store.examEntryName) }
+    var entryUrl by remember { mutableStateOf(store.examEntryUrl) }
 
     suspend fun refreshIndex(force: Boolean) {
         loading = true
@@ -89,11 +92,16 @@ fun CampusExamFeature(
 
             ExamStep.Settings -> CampusExamSettingsScreen(
                 bundle = bundle,
-                entryName = store.examEntryName,
-                entryUrl = store.examEntryUrl,
+                entryName = entryName,
+                entryUrl = entryUrl,
                 showSnackbar = showSnackbar,
                 onPickSchool = { step = ExamStep.PickSchool },
-                onSaveUrl = { store.examEntryUrl = it },
+                onSaveUrl = {
+                    store.examEntryUrl = it
+                    entryUrl = it
+                    // 入口变更后作废上次查询页地址，避免下次打开上一所学校的页面
+                    store.examQueryUrl = ""
+                },
                 onRead = { step = ExamStep.Import },
                 onCleared = { bundle = null },
                 onBack = { step = ExamStep.List },
@@ -106,9 +114,11 @@ fun CampusExamFeature(
                 onSelectSchool = { school ->
                     val url = zhengfangUrl(school)
                     store.examEntryName = school.name
-                    if (url.isNotBlank()) {
-                        store.examEntryUrl = url
-                    } else {
+                    entryName = school.name
+                    store.examQueryUrl = ""
+                    store.examEntryUrl = url
+                    entryUrl = url
+                    if (url.isBlank()) {
                         showSnackbar("该校索引里没有正方教务入口，请在下一页的地址栏手动输入")
                     }
                     step = ExamStep.Import
@@ -127,7 +137,8 @@ fun CampusExamFeature(
                 onSaved = { saved, pageUrl ->
                     bundle = saved
                     if (pageUrl.isNotBlank()) store.examQueryUrl = pageUrl
-                    step = ExamStep.Settings
+                    // 读取成功后直接回到列表查看结果，不再停在设置页
+                    step = ExamStep.List
                 },
                 onBack = { step = ExamStep.Settings },
             )

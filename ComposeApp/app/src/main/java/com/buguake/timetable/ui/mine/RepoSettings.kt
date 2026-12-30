@@ -27,6 +27,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -115,11 +116,6 @@ fun RepoSettingsContent(
                     Spacer(Modifier.size(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
-                            "当前数据源",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
                             "${selectedRepo.owner}/${selectedRepo.name}",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
@@ -140,28 +136,12 @@ fun RepoSettingsContent(
                 )
 
                 if (cachedIndex != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                "本地索引缓存",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Text(
-                                "${cachedIndex.schools.size} 所学校",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                        StickerBadge("已缓存")
-                    }
                     Text(
-                        "版本 ${cachedIndex.versionId}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        "${cachedIndex.schools.size} 所学校 · 版本 ${cachedIndex.versionId}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 2.dp),
                     )
                 } else {
                     Text(
@@ -169,47 +149,26 @@ fun RepoSettingsContent(
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
-                    Text(
-                        "点下方按钮下载当前仓库的学校索引。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
                 }
 
                 Spacer(Modifier.height(12.dp))
                 StickerButton(
-                    text = if (refreshing) "正在刷新索引…" else "刷新当前仓库索引",
+                    text = when {
+                        refreshing -> "正在刷新索引…"
+                        cachedIndex == null -> "下载学校索引"
+                        else -> "刷新索引"
+                    },
                     onClick = { refreshCurrent() },
                     enabled = !refreshing,
                     icon = SketchRefresh,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                if (refreshing) {
-                    Row(
-                        Modifier.padding(top = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(14.dp),
-                            strokeWidth = 2.dp,
-                        )
-                        Spacer(Modifier.size(8.dp))
-                        Text(
-                            "正在从 ${selectedRepo.owner}/${selectedRepo.name} 拉取最新索引…",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
                 refreshMsg?.let { msg ->
                     Text(
                         msg,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = if (msg.startsWith("刷新失败")) MaterialTheme.colorScheme.error
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        else MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(top = 8.dp),
                     )
                 }
@@ -233,7 +192,7 @@ fun RepoSettingsContent(
                             repoStore.select(repo)
                             selectedId = repo.id
                             refreshMsg = null
-                            onShowSnackbar("已切换到 ${repo.owner}/${repo.name}，正在刷新索引…")
+                            onShowSnackbar("已切换到 ${repo.owner}/${repo.name}")
                             refreshCurrent()
                         }
                     },
@@ -244,8 +203,8 @@ fun RepoSettingsContent(
             }
         }
         Text(
-            "适配器脚本与学校索引都从所选仓库下载；切换后立即刷新索引，缓存按仓库隔离。进入导入页时也会自动检查更新。",
-            style = MaterialTheme.typography.labelSmall,
+            "切换后自动刷新索引，缓存按仓库隔离。",
+            style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 4.dp),
         )
@@ -254,7 +213,7 @@ fun RepoSettingsContent(
         StickerSectionHeader("添加自定义仓库")
         StickerSectionCard {
             Text(
-                "支持 owner/name 或 GitHub 仓库网址，仓库需包含学校索引与适配器脚本。",
+                "仓库需包含学校索引与适配器脚本",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -313,11 +272,20 @@ fun RepoSettingsContent(
             confirmText = "删除",
             danger = true,
             onConfirm = {
+                val wasSelected = id == selectedId
+                val removedLabel = repo?.let { "${it.owner}/${it.name}" } ?: ""
                 pendingRemoveId = null
                 repoStore.removeCustom(id)
                 choices = repoStore.choices()
                 selectedId = repoStore.selected().id
                 cacheTick++
+                if (wasSelected) {
+                    refreshMsg = null
+                    onShowSnackbar("已删除 $removedLabel，切换到当前仓库")
+                    refreshCurrent()
+                } else {
+                    onShowSnackbar("已删除 $removedLabel")
+                }
             },
         )
     }
@@ -338,10 +306,10 @@ private fun RepoOptionCard(
     val contentColor = if (selected) selectedFg else cs.onSurface
     val subColor = if (selected) selectedFg.copy(alpha = 0.82f) else cs.onSurfaceVariant
     StickerCard(
-        onClick = onSelect,
+        onClick = if (selectable && !selected) onSelect else null,
         containerColor = if (selected) selectedBg else stickerCardColor(),
         shadowOffset = if (selected) 3.dp else 2.dp,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().alpha(if (selectable) 1f else 0.55f),
     ) {
         Row(
             Modifier
@@ -373,24 +341,17 @@ private fun RepoOptionCard(
             }
             Spacer(Modifier.size(12.dp))
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "${repo.owner}/${repo.name}",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = contentColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (selected) {
-                        Spacer(Modifier.size(6.dp))
-                        StickerBadge("使用中")
-                    }
-                }
+                Text(
+                    "${repo.owner}/${repo.name}",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = contentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 Text(
                     repo.label,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelMedium,
                     color = subColor,
                 )
             }

@@ -98,7 +98,7 @@ internal fun DayHeader(
         label = "todayCircle",
     )
     val weekdayColor by androidx.compose.animation.animateColorAsState(
-        targetValue = if (isToday) cs.error else cs.onSurfaceVariant,
+        targetValue = if (isToday) cs.primary else cs.onSurfaceVariant,
         animationSpec = AppMotion.effects(),
         label = "todayWeekday",
     )
@@ -176,28 +176,28 @@ internal fun SectionAxis(
                             o != null -> {
                                 Text(
                                     o.first,
-                                    fontSize = 9.sp,
-                                    lineHeight = 11.sp,
+                                    fontSize = 10.sp,
+                                    lineHeight = 12.sp,
                                     color = MaterialTheme.colorScheme.primary,
                                 )
                                 Text(
                                     o.second,
-                                    fontSize = 9.sp,
-                                    lineHeight = 11.sp,
+                                    fontSize = 10.sp,
+                                    lineHeight = 12.sp,
                                     color = MaterialTheme.colorScheme.primary,
                                 )
                             }
                             t != null -> {
                                 Text(
                                     TimeUtils.hm(t.start),
-                                    fontSize = 9.sp,
-                                    lineHeight = 11.sp,
+                                    fontSize = 10.sp,
+                                    lineHeight = 12.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 Text(
                                     TimeUtils.hm(t.end),
-                                    fontSize = 9.sp,
-                                    lineHeight = 11.sp,
+                                    fontSize = 10.sp,
+                                    lineHeight = 12.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
@@ -704,7 +704,7 @@ private fun CourseBlock(
         val meta = buildString {
             if (symbol.isNotBlank()) append(symbol).append(if (narrowBlock) "" else " ")
             if (t.isNotBlank()) append(t)
-            if (l.isNotBlank()) append(if (t.isNotBlank()) "@" else "").append(l)
+            if (l.isNotBlank()) append(if (t.isNotBlank()) " " else "").append(l)
         }.trim()
         Column {
             Text(
@@ -720,7 +720,7 @@ private fun CourseBlock(
                 Spacer(Modifier.height(if (shortBlock) 1.dp else 2.dp))
                 Text(
                     text = meta,
-                    fontSize = (nameSize * 0.82f).sp,
+                    fontSize = (nameSize * 0.82f).coerceAtLeast(10.5f).sp,
                     color = onContainer.copy(alpha = 0.85f),
                     lineHeight = metaLineHeight.sp,
                     maxLines = metaMaxLines,

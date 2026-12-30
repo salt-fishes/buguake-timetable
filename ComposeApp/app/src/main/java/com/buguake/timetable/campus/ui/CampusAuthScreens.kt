@@ -168,6 +168,12 @@ internal fun ColumnScope.CampusRegisterContent(
         icon = SketchLock,
         password = true,
     )
+    Text(
+        "8-16 位，需同时包含大小写字母和数字",
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 4.dp),
+    )
     AuthField(
         value = confirm,
         onValueChange = { confirm = it; localError = null },
@@ -215,7 +221,7 @@ internal fun ColumnScope.CampusRegisterContent(
             Text(
                 it,
                 color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(top = 8.dp),
             )
         }
@@ -305,6 +311,12 @@ internal fun ColumnScope.CampusResetContent(
         icon = SketchLock,
         password = true,
     )
+    Text(
+        "8-16 位，需同时包含大小写字母和数字",
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 4.dp),
+    )
     AuthField(
         value = confirm,
         onValueChange = { confirm = it; localError = null },
@@ -331,7 +343,7 @@ internal fun ColumnScope.CampusResetContent(
             Text(
                 it,
                 color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(top = 8.dp),
             )
         }

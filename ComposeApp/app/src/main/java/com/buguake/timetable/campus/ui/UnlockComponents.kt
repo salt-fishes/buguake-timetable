@@ -92,8 +92,31 @@ internal fun UnlockEmptySection(
             placeholder = "密码",
             leadingIcon = SketchLock,
             visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                keyboardType = androidx.compose.ui.text.input.KeyboardType.Password,
+                imeAction = androidx.compose.ui.text.input.ImeAction.Done,
+            ),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                onDone = {
+                    if (!busy && account.isNotBlank() && password.isNotBlank()) onLogin()
+                },
+            ),
             modifier = Modifier.fillMaxWidth(),
         )
+        AnimatedVisibility(
+            visible = error != null,
+            enter = fadeIn(AppMotion.effectsFast()) + expandVertically(AppMotion.spatialFast()),
+            exit = fadeOut(AppMotion.effectsFast()) + shrinkVertically(AppMotion.spatialFast()),
+        ) {
+            error?.let {
+                Text(
+                    it,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+        }
         Spacer(Modifier.height(16.dp))
         StickerButton(
             text = if (busy) "登录中…" else "登录",
@@ -115,20 +138,6 @@ internal fun UnlockEmptySection(
                 Icon(SketchKey, contentDescription = null, modifier = Modifier.size(17.dp))
                 Spacer(Modifier.width(5.dp))
                 Text("找回密码")
-            }
-        }
-        AnimatedVisibility(
-            visible = error != null,
-            enter = fadeIn(AppMotion.effectsFast()) + expandVertically(AppMotion.spatialFast()),
-            exit = fadeOut(AppMotion.effectsFast()) + shrinkVertically(AppMotion.spatialFast()),
-        ) {
-            error?.let {
-                Text(
-                    it,
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
             }
         }
     } else {

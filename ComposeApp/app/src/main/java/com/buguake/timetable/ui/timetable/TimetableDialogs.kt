@@ -92,7 +92,10 @@ internal fun WeeksRow(weeks: Int, onChange: (Int) -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("总周数", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-        IconButton(onClick = { onChange((weeks - 1).coerceIn(8, 30)) }) {
+        IconButton(
+            onClick = { onChange((weeks - 1).coerceIn(8, 30)) },
+            enabled = weeks > 8,
+        ) {
             Icon(SketchMinus, contentDescription = "减少一周")
         }
         com.buguake.timetable.ui.theme.RollingNumber(
@@ -100,7 +103,10 @@ internal fun WeeksRow(weeks: Int, onChange: (Int) -> Unit) {
             style = MaterialTheme.typography.bodyLarge,
             fontWeight = FontWeight.Bold,
         )
-        IconButton(onClick = { onChange((weeks + 1).coerceIn(8, 30)) }) {
+        IconButton(
+            onClick = { onChange((weeks + 1).coerceIn(8, 30)) },
+            enabled = weeks < 30,
+        ) {
             Icon(SketchAdd, contentDescription = "增加一周")
         }
     }
@@ -141,7 +147,7 @@ fun NewTimetableDialog(
             StickerTextField(
                 value = name,
                 onValueChange = { name = it },
-                placeholder = "课表名（可留空，稍后设置）",
+                placeholder = "课表名（选填）",
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(12.dp))
@@ -171,16 +177,6 @@ fun NewTimetableDialog(
                     )
                 }
             }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                when {
-                    fromWeb -> "建好课表后直接进入教务网页导入：选学校 → 登录教务 → 一键拉取课程"
-                    copyFrom == 0L -> "创建空课表，之后通过教务网页导入填充课程"
-                    else -> "复制该课表全部课程（周次重置为整学期），之后可修改"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         },
     )
 }

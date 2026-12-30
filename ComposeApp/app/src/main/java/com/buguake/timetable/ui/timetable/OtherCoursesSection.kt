@@ -18,22 +18,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.buguake.timetable.data.OtherCourseEntity
+import com.buguake.timetable.ui.theme.courseBlockColors
+import com.buguake.timetable.ui.theme.stickerBorderColor
 import com.buguake.timetable.ui.theme.stickerShadow
 import com.buguake.timetable.ui.theme.stickerShadowColor
 
-private val OtherCourseGradient = listOf(Color(0xFF159FA8), Color(0xFF1489B6))
-private val OtherCourseText = Color(0xFFFFFFFF)
-
 /**
  * 课表网格下方的「其他课程」卡片：展示无固定星期/节次的实践课、课程设计等。
- * 多门课程逐行排列（同一青色圆角条内换行），不横向滚动，避免长教师名/多门课被截断。
+ * 多门课程逐行排列（每门课单独一行），不横向滚动，避免长教师名/多门课被截断。
  */
 @Composable
 internal fun OtherCoursesSection(
@@ -43,6 +41,8 @@ internal fun OtherCoursesSection(
 ) {
     if (courses.isEmpty()) return
     val shape = RoundedCornerShape(10.dp)
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val (container, onContainer) = courseBlockColors(0, dark)
     Row(
         modifier = modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -62,8 +62,8 @@ internal fun OtherCoursesSection(
                 .padding(end = 12.dp)
                 .stickerShadow(shape, offsetDp = 1.5f, inkColor = stickerShadowColor())
                 .clip(shape)
-                .background(Brush.horizontalGradient(OtherCourseGradient))
-                .border(1.5.dp, Color.White.copy(alpha = 0.85f), shape),
+                .background(container)
+                .border(1.5.dp, stickerBorderColor(), shape),
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(
@@ -87,11 +87,12 @@ internal fun OtherCoursesSection(
                     }
                     Text(
                         text = label,
-                        color = OtherCourseText,
+                        color = onContainer,
                         fontSize = 13.sp,
                         lineHeight = 17.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
+                            .fillMaxWidth()
                             .clip(RoundedCornerShape(6.dp))
                             .clickable { onCourseClick(course) }
                             .padding(horizontal = 2.dp, vertical = 2.dp),

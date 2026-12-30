@@ -13,6 +13,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,9 +24,11 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,8 +46,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.buguake.timetable.ui.theme.AppMotion
 import com.buguake.timetable.ui.theme.CampusIcon
 import com.buguake.timetable.ui.theme.Haptics
@@ -93,7 +98,9 @@ fun AppBottomBar(
                 shape = barShape,
                 shadowOffset = 2.dp,
                 modifier = Modifier
-                    .width(272.dp)
+                    .padding(horizontal = 24.dp)
+                    .fillMaxWidth()
+                    .widthIn(max = 320.dp)
                     // 拖动时整座岛向运动方向轻推 ≤4dp（与胶囊拉伸合成「整块被带动」）
                     .graphicsLayer {
                         translationX = (barVelocity / 0.4f).coerceIn(-1f, 1f) * 4.dp.toPx()
@@ -146,7 +153,7 @@ private fun BottomBarRow(
     BoxWithConstraints(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp)) {
         val slot = maxWidth / tabs.size
         val slotPx = with(LocalDensity.current) { slot.toPx() }
-        val pillW = 48.dp
+        val pillW = 56.dp
         val pillInsetPx = with(LocalDensity.current) { ((slot - pillW) / 2).toPx() }
         // 滑移胶囊：绘制在图标层【之下】，仅作视觉指示，不拦截点击。
         // 偏移在组合期算好：拖动每帧都重组 → 每帧都会重新放置。
@@ -156,7 +163,7 @@ private fun BottomBarRow(
                 .align(Alignment.CenterStart)
                 .offset { IntOffset(pillLeftPx.roundToInt(), 0) }
                 .width(pillW)
-                .height(32.dp)
+                .height(44.dp)
                 .graphicsLayer {
                     // 速度形变（沿运动方向拉长、垂直方向压扁）
                     stretchByVelocity(barVelocity)
@@ -269,17 +276,30 @@ private fun BottomBarRow(
                         },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        item.icon,
-                        contentDescription = item.label,
-                        tint = tabTint,
-                        modifier = Modifier
-                            .size(22.dp)
-                            .graphicsLayer {
-                                scaleX = iconScale
-                                scaleY = iconScale
-                            },
-                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+                    ) {
+                        Icon(
+                            item.icon,
+                            contentDescription = null,
+                            tint = tabTint,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .graphicsLayer {
+                                    scaleX = iconScale
+                                    scaleY = iconScale
+                                },
+                        )
+                        Text(
+                            item.label,
+                            fontSize = 10.sp,
+                            lineHeight = 12.sp,
+                            fontWeight = if (tab == item) FontWeight.SemiBold else FontWeight.Normal,
+                            color = tabTint,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }

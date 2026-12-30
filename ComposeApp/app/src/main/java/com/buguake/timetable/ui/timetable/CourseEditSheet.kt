@@ -33,6 +33,7 @@ import com.buguake.timetable.ui.theme.StickerTextField
 @Composable
 fun CourseEditSheet(
     entry: EntryWithCourse,
+    saving: Boolean = false,
     onSave: (courseName: String, teacher: String, campus: String, building: String, room: String) -> Unit,
     onDelete: (EntryWithCourse) -> Unit,
     onDismiss: () -> Unit,
@@ -62,7 +63,7 @@ fun CourseEditSheet(
                 "${WEEKDAY_SHORT_NAMES.getOrElse(entry.dayOfWeek - 1) { "" }} · ${entry.sectionRangeLabel} · 第 ${
                     com.buguake.timetable.data.TimeUtils.compressInts(entry.weeks)
                 } 周",
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             StickerTextField(
@@ -103,18 +104,18 @@ fun CourseEditSheet(
             ) {
                 StickerButton(
                     text = "删除本节",
+                    enabled = !saving,
                     onClick = { confirmDelete = true },
                     variant = StickerButtonVariant.Danger,
                 )
                 Spacer(Modifier.weight(1f))
                 StickerButton(
-                    text = "保存",
-                    enabled = name.trim().isNotEmpty(),
+                    text = if (saving) "保存中…" else "保存",
+                    enabled = name.trim().isNotEmpty() && !saving,
                     onClick = {
-                        if (name.trim().isNotEmpty()) {
+                        if (name.trim().isNotEmpty() && !saving) {
                             onSave(name.trim(), teacher, campus, building, room)
                         }
-                        onDismiss()
                     },
                 )
             }
@@ -132,7 +133,6 @@ fun CourseEditSheet(
             onConfirm = {
                 confirmDelete = false
                 onDelete(entry)
-                onDismiss()
             },
         )
     }

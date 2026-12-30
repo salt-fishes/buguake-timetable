@@ -634,12 +634,9 @@ private fun SaveImportDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     } else {
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .verticalScroll(rememberScrollState())
-                                .heightIn(max = 220.dp),
-                        ) {
+                        // 外层 StickerDialog 已提供纵向滚动：这里不能再嵌 verticalScroll，
+                        // 否则会被外层以无限高度测量并抛出 IllegalStateException（点击「已有课表」闪退）。
+                        Column(Modifier.fillMaxWidth()) {
                             timetables.forEach { info ->
                                 val selected = existingId == info.timetable.id
                                 Row(

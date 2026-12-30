@@ -396,10 +396,15 @@ class ScheduleRepository(private val dao: ScheduleDao) {
             return ((h % n) + n) % n
         }
 
-        /** 从期望索引起找第一个未被占用的色板索引（课程数 ≤ 色板数时保证互不相同）。 */
-        private fun freeColorIndex(desired: Int, used: Set<Int>): Int {
+        /** 从期望索引起找第一个未被占用的色板索引；色板全部占满后回退期望色复用，避免死循环。 */
+        internal fun freeColorIndex(desired: Int, used: Set<Int>): Int {
             val n = CourseBlockPalettes.size
-            var i = ((desired % n) + n) % n
+            if (n <= 0) return 0
+            val start = ((desired % n) + n) % n
+            // 课程数可超过色板数（例如 14 门课 / 12 组色板）：满色后允许复用；
+            // 否则 while 永远找不到空位，导入协程会卡死在「保存中…」。
+            if (used.size >= n) return start
+            var i = start
             while (i in used) i = (i + 1) % n
             return i
         }

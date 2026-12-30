@@ -3,6 +3,7 @@ package com.buguake.timetable.webimport.bridge
 import com.buguake.timetable.data.ComboScheduleRule
 import com.buguake.timetable.data.ImportedCourseConfig
 import com.buguake.timetable.data.ImportedTimetable
+import com.buguake.timetable.data.OtherCourse
 import com.buguake.timetable.data.SectionTime
 import com.buguake.timetable.schedule.ParsedSchedule
 import com.buguake.timetable.webimport.ConvertReport
@@ -64,6 +65,7 @@ class WebBridgeHandler(
     // ---- 暂存的导入数据 ----
     private var stagedSchedule: ParsedSchedule? = null
     private var stagedReport: ConvertReport? = null
+    private var stagedOtherCourses: List<OtherCourse> = emptyList()
     private var stagedTimeSlots: List<SectionTime>? = null
     private var stagedConfig: WebImportConverter.CourseConfig? = null
     private var stagedCombo: WebImportConverter.ComboSchedule? = null
@@ -74,6 +76,7 @@ class WebBridgeHandler(
         isComboScheduleImported = false
         stagedSchedule = null
         stagedReport = null
+        stagedOtherCourses = emptyList()
         stagedTimeSlots = null
         stagedConfig = null
         stagedCombo = null
@@ -120,6 +123,9 @@ class WebBridgeHandler(
             }
             "saveImportedCourses" -> parseSaveCourses(message.payload)?.let {
                 saveImportedCourses(it.coursesJsonString, callbackId)
+            }
+            "saveUnscheduledCourses" -> parseSaveUnscheduledCourses(message.payload)?.let {
+                saveUnscheduledCourses(it.otherCoursesJsonString, callbackId)
             }
             "saveCourseConfig" -> parseSaveConfig(message.payload)?.let {
                 saveCourseConfig(it.configJsonString, callbackId)
@@ -180,6 +186,23 @@ class WebBridgeHandler(
                 }.onFailure { e ->
                     showToast("课程解析失败：${e.message}")
                     if (callbackId != null) rejectJsPromise(callbackId, "课程导入失败：${e.message}")
+                }
+            }
+        }
+    }
+
+    private fun saveUnscheduledCourses(otherCoursesJsonString: String, callbackId: String?) {
+        scope.launch(Dispatchers.Default) {
+            val result = WebImportConverter.parseOtherCourses(otherCoursesJsonString)
+            withContext(Dispatchers.Main) {
+                result.onSuccess { list ->
+                    stagedOtherCourses = list
+                    android.util.Log.i(TAG, "saveUnscheduledCourses: count=${list.size}")
+                    if (list.isNotEmpty()) showToast("已解析 ${list.size} 门其他课程")
+                    if (callbackId != null) resolveJsPromise(callbackId, "true")
+                }.onFailure { e ->
+                    showToast("其他课程解析失败：${e.message}")
+                    if (callbackId != null) rejectJsPromise(callbackId, "其他课程导入失败：${e.message}")
                 }
             }
         }
@@ -289,6 +312,7 @@ class WebBridgeHandler(
                 config = config,
                 comboName = stagedCombo?.name.orEmpty(),
                 comboRules = comboRules,
+                otherCourses = stagedOtherCourses,
             ),
             report = stagedReport ?: ConvertReport(),
         )

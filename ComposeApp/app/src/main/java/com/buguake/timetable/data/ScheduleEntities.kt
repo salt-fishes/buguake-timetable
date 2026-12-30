@@ -91,6 +91,26 @@ data class ComboScheduleRuleEntity(
     val sortOrder: Int = 0,
 )
 
+/** 无固定时间的其他课程（实践课/课程设计等，来自教务 sjkList，仅展示）。 */
+@Entity(
+    tableName = "other_courses",
+    foreignKeys = [ForeignKey(
+        entity = TimetableEntity::class,
+        parentColumns = ["id"],
+        childColumns = ["timetableId"],
+        onDelete = ForeignKey.CASCADE,
+    )],
+    indices = [Index("timetableId")]
+)
+data class OtherCourseEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val timetableId: Long,
+    val name: String,
+    val teacher: String = "",
+    val weekDesc: String = "",
+    val sortOrder: Int = 0,
+)
+
 /** 条目 + 课程名聚合视图（UI/小组件直接消费）。 */
 data class EntryWithCourse(
     val entryId: Long,

@@ -19,6 +19,9 @@ class ScheduleRepository(private val dao: ScheduleDao) {
     fun observeCourses(timetableId: Long): Flow<List<CourseEntity>> =
         dao.observeCourses(timetableId)
 
+    fun observeOtherCourses(timetableId: Long): Flow<List<OtherCourseEntity>> =
+        dao.observeOtherCourses(timetableId)
+
     fun observeTimetables(): Flow<List<TimetableEntity>> = dao.observeTimetables()
 
     fun observeCourseCounts(): Flow<List<TimetableCourseCount>> = dao.observeCourseCounts()
@@ -189,10 +192,21 @@ class ScheduleRepository(private val dao: ScheduleDao) {
             else -> null
         }
 
+        val otherCourseItems = data.otherCourses.mapIndexed { index, item ->
+            OtherCourseEntity(
+                timetableId = timetableId,
+                name = item.name,
+                teacher = item.teacher,
+                weekDesc = item.weekDesc,
+                sortOrder = index,
+            )
+        }
+
         dao.applyTimetableImport(
             timetable = updated.takeIf { it != tt },
             timetableId = timetableId,
             items = items,
+            otherCourses = otherCourseItems,
             comboRules = comboEntities,
         )
     }
@@ -222,8 +236,8 @@ class ScheduleRepository(private val dao: ScheduleDao) {
         return id
     }
 
-    /** 清除指定课表（课程与排课级联）。 */
-    suspend fun clearTimetable(timetableId: Long) = dao.clearTimetableCourses(timetableId)
+    /** 清除指定课表（课程、条目及其他课程一并级联清除）。 */
+    suspend fun clearTimetable(timetableId: Long) = dao.clearTimetableAll(timetableId)
 
     // ---- 排课编辑 ----
 

@@ -101,6 +101,9 @@ fun AppRoot() {
     val courses by settingsRepo.activeTimetableIdFlow
         .flatMapLatest { scheduleRepo.observeCourses(it) }
         .collectAsState(initial = emptyList())
+    val otherCourses by settingsRepo.activeTimetableIdFlow
+        .flatMapLatest { scheduleRepo.observeOtherCourses(it) }
+        .collectAsState(initial = emptyList())
     val timetables by scheduleRepo.observeTimetables().collectAsState(initial = emptyList())
     val courseCounts by scheduleRepo.observeCourseCounts().collectAsState(initial = emptyList())
     val timetableInfos = remember(timetables, courseCounts) {
@@ -236,6 +239,7 @@ fun AppRoot() {
                                 when (page) {
                                     AppTab.Timetable -> TimetableScreen(
                                         entries = entries,
+                                        otherCourses = otherCourses,
                                         settings = settings,
                                         onCourseClick = { timetableUi.selectedEntry = it },
                                         onShowSnackbar = showSnackbar,

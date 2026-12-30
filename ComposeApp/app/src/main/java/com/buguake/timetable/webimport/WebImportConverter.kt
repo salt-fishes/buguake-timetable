@@ -1,5 +1,6 @@
 package com.buguake.timetable.webimport
 
+import com.buguake.timetable.data.OtherCourse
 import com.buguake.timetable.data.SectionTime
 import com.buguake.timetable.schedule.ParsedCourse
 import com.buguake.timetable.schedule.ParsedEntry
@@ -109,6 +110,29 @@ object WebImportConverter {
             courses = courses.values.toList(),
             entries = entriesByCourse.values.flatten(),
         ) to report
+    }
+
+    // ---- 其他课程（无固定星期/节次，如实践课/课程设计） ----
+
+    /**
+     * 桥 saveUnscheduledCourses 的其他课程 JSON → [OtherCourse] 列表。
+     * 字段 {name, teacher?, weekDesc?}；无效/重名条目跳过，空数组合法（表示无其他课程）。
+     */
+    fun parseOtherCourses(jsonString: String): Result<List<OtherCourse>> = runCatching {
+        val arr = JSONArray(jsonString)
+        val seen = HashSet<String>()
+        val result = ArrayList<OtherCourse>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val name = o.optString("name", "").trim()
+            if (name.isEmpty()) continue
+            val teacher = o.optString("teacher", "").trim()
+            val weekDesc = o.optString("weekDesc", o.optString("weeks", "")).trim()
+            val key = name + "\u0000" + teacher
+            if (!seen.add(key)) continue
+            result += OtherCourse(name = name, teacher = teacher, weekDesc = weekDesc)
+        }
+        result
     }
 
     // ---- 配置 ----

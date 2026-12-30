@@ -57,6 +57,7 @@ data class ShowSingleSelectionPayload(
 )
 
 data class SaveCoursesPayload(val coursesJsonString: String)
+data class SaveUnscheduledCoursesPayload(val otherCoursesJsonString: String)
 data class SaveConfigPayload(val configJsonString: String)
 data class SaveTimeSlotsPayload(val timeSlotsJsonString: String)
 data class SaveComboSchedulePayload(val comboScheduleJsonString: String)
@@ -97,6 +98,9 @@ fun parseShowSingleSelection(payload: String?): ShowSingleSelectionPayload? =
 
 fun parseSaveCourses(payload: String?): SaveCoursesPayload? =
     parse(payload) { SaveCoursesPayload(it.optString("coursesJsonString", "")) }
+
+fun parseSaveUnscheduledCourses(payload: String?): SaveUnscheduledCoursesPayload? =
+    parse(payload) { SaveUnscheduledCoursesPayload(it.optString("otherCoursesJsonString", "")) }
 
 fun parseSaveConfig(payload: String?): SaveConfigPayload? =
     parse(payload) { SaveConfigPayload(it.optString("configJsonString", "")) }
@@ -224,6 +228,13 @@ val JS_BRIDGE_INIT = """
                 var id = 'cb_' + (++callbackCounter) + '_' + Date.now();
                 callbacks[id] = { resolve: resolve, reject: reject };
                 postMessageToNative('saveImportedCourses', { coursesJsonString: coursesJsonString }, id);
+            });
+        },
+        saveUnscheduledCourses: function(otherCoursesJsonString) {
+            return new Promise(function(resolve, reject) {
+                var id = 'cb_' + (++callbackCounter) + '_' + Date.now();
+                callbacks[id] = { resolve: resolve, reject: reject };
+                postMessageToNative('saveUnscheduledCourses', { otherCoursesJsonString: otherCoursesJsonString }, id);
             });
         },
         saveCourseConfig: function(configJsonString) {

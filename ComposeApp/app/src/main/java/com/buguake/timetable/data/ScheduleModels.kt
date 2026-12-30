@@ -67,9 +67,17 @@ data class ImportedCourseConfig(
     val firstDayOfWeek: Int = 1,
 )
 
+/** 无固定星期/节次的课程（如实践课、课程设计）：仅在课表页「其他课程」区域展示。 */
+data class OtherCourse(
+    val name: String,
+    val teacher: String = "",
+    val weekDesc: String = "",
+)
+
 /**
  * 一次适配脚本导入的完整结果（脚本执行期间只在内存暂存，用户选择目标课表后统一落库）。
  * [timeSlots] / [config] / [comboRules] 为 null 表示脚本未提供；[comboRules] 为空列表表示明确导入空方案。
+ * [otherCourses] 为空表示脚本未提供或无此类课程（覆盖导入时会清空目标课表原有其他课程）。
  */
 data class ImportedTimetable(
     val schedule: ParsedSchedule,
@@ -77,6 +85,7 @@ data class ImportedTimetable(
     val config: ImportedCourseConfig? = null,
     val comboName: String = "",
     val comboRules: List<ComboScheduleRule>? = null,
+    val otherCourses: List<OtherCourse> = emptyList(),
 )
 
 /** 用户设置（全局显示项 + 活动课表派生的学期信息）。 */

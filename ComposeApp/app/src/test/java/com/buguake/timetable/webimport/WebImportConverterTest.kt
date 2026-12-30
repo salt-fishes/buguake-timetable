@@ -18,6 +18,35 @@ class WebImportConverterTest {
         SectionTime(4, LocalTime.of(10, 55), LocalTime.of(11, 40)),
     )
 
+    // ---- parseOtherCourses ----
+
+    @Test
+    fun `其他课程 - 去重、跳过无效项并保留教师与周次`() {
+        val json = """
+        [
+          {"name":"机械课程设计","teacher":"孙长敬","weekDesc":"1-16周"},
+          {"name":"思想政治理论课实践1","teacher":"林国治","weekDesc":"1-16周"},
+          {"name":"机械课程设计","teacher":"孙长敬","weekDesc":"重复项"},
+          {"name":"   ","teacher":"无名","weekDesc":""},
+          {"name":"电子实习A","weeks":"1-6周"}
+        ]
+        """.trimIndent()
+        val list = WebImportConverter.parseOtherCourses(json).getOrThrow()
+        assertEquals(3, list.size)
+        assertEquals("机械课程设计", list[0].name)
+        assertEquals("孙长敬", list[0].teacher)
+        assertEquals("1-16周", list[0].weekDesc)
+        assertEquals("思想政治理论课实践1", list[1].name)
+        assertEquals("林国治", list[1].teacher)
+        assertEquals("电子实习A", list[2].name)
+        assertEquals("1-6周", list[2].weekDesc)
+    }
+
+    @Test
+    fun `其他课程 - 空数组合法`() {
+        assertTrue(WebImportConverter.parseOtherCourses("[]").getOrThrow().isEmpty())
+    }
+
     // ---- convertCourses ----
 
     @Test

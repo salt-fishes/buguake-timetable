@@ -99,6 +99,7 @@ import androidx.compose.ui.unit.sp
 import com.buguake.timetable.ui.theme.AppMotion
 import com.buguake.timetable.campus.ui.toTimetableEntry
 import com.buguake.timetable.data.EntryWithCourse
+import com.buguake.timetable.data.OtherCourseEntity
 import com.buguake.timetable.data.ScheduleRepository
 import com.buguake.timetable.data.ScheduleSettings
 import com.buguake.timetable.data.SectionTime
@@ -132,6 +133,7 @@ private const val WEEK_PAGE_CEIL_EXTRA = 104
 @Composable
 fun TimetableScreen(
     entries: List<EntryWithCourse>,
+    otherCourses: List<OtherCourseEntity> = emptyList(),
     settings: ScheduleSettings,
     onCourseClick: (EntryWithCourse) -> Unit,
     onShowSnackbar: (String) -> Unit,
@@ -210,6 +212,7 @@ fun TimetableScreen(
     var showWeekPicker by rememberSaveable { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
     var examDetail by remember { mutableStateOf<com.buguake.timetable.campus.exam.CampusExam?>(null) }
+    var otherCourseDetail by remember { mutableStateOf<OtherCourseEntity?>(null) }
 
     val visibleDays = remember(settings.showWeekend) {
         if (settings.showWeekend) (1..7).toList() else (1..5).toList()
@@ -225,7 +228,7 @@ fun TimetableScreen(
 
     Column(modifier.fillMaxSize()) {
         // ---- 空状态：无课表数据时引导导入（首启引导） ----
-        if (entries.isEmpty() && examEntries.isEmpty()) {
+        if (entries.isEmpty() && examEntries.isEmpty() && otherCourses.isEmpty()) {
             var shown by remember { mutableStateOf(false) }
             LaunchedEffect(Unit) { shown = true }
             androidx.compose.animation.AnimatedVisibility(
@@ -491,19 +494,15 @@ fun TimetableScreen(
 
         // ---- 网格主体（外层统一纵向滚动） ----
         val gridHeight = maxSection * ROW_HEIGHT.value
-        // 考试周自动调整：轴上被考试覆盖的节次行改显考试的真实时间区间
-        val axisExamTimes = remember(examPairs, settledWeek, settings.sectionTimes) {
-            buildMap {
-                examPairs.forEach { (entry, _) ->
-                    if (selectedWeek !in entry.weeks) return@forEach
-                    val eff = entry.withEffectiveSections(settings.sectionTimes) ?: return@forEach
-                    val st = entry.customStartTime.ifBlank { return@forEach }
-                    val en = entry.customEndTime.ifBlank { return@forEach }
-                    val s0 = eff.startSection ?: return@forEach
-                    val e0 = eff.endSection ?: s0
-                    for (sec in s0..e0) put(sec, st to en)
-                }
-            }
+        // 考试周自动调整：当周只有考试（没有常规课程）时，轴上被考试覆盖的节次行改显考试真实时间；
+        // 一周内既有课程又有考试时保持作息时间，考试时间只在点击考试详情时查看。
+        val axisExamTimes = remember(entries, examPairs, settledWeek, settings.sectionTimes) {
+            buildAxisExamTimes(
+                regularEntries = entries,
+                examEntries = examPairs.map { it.first },
+                week = settledWeek,
+                sectionTimes = settings.sectionTimes,
+            )
         }
         // 本周放不进网格的考试：真实时间与作息表任何一节都不重叠（如深夜场），
         // 网格里不渲染，列在网格下方避免丢数据（与考试安排列表互为补充）
@@ -562,6 +561,12 @@ fun TimetableScreen(
                     )
                 }
             }
+
+            // 无固定星期/节次的其他课程（实践课、课程设计等）：有数据时才显示
+            OtherCoursesSection(
+                courses = otherCourses,
+                onCourseClick = { otherCourseDetail = it },
+            )
 
             // 网格外考试：沿用考试安排列表的卡片样式，点击同样弹考试详情；出现/消失平滑展开
             androidx.compose.animation.AnimatedVisibility(
@@ -682,6 +687,24 @@ fun TimetableScreen(
     // 首页网格中的考试块：点击弹考试详情（与考试安排页同一套弹窗）
     examDetail?.let { e ->
         com.buguake.timetable.campus.ui.ExamDetailDialog(e) { examDetail = null }
+    }
+
+    // 其他课程详情：点击「其他课程」横条中的课程查看教师与周次说明
+    otherCourseDetail?.let { course ->
+        val detail = buildList {
+            add(course.name)
+            if (course.teacher.isNotBlank()) add("教师：${course.teacher}")
+            if (course.weekDesc.isNotBlank()) add("周次：${course.weekDesc}")
+            if (course.teacher.isBlank() && course.weekDesc.isBlank()) add("无固定星期/节次")
+        }.joinToString("\n")
+        StickerDialog(
+            onDismissRequest = { otherCourseDetail = null },
+            title = "其他课程",
+            text = detail,
+            confirmText = "知道了",
+            dismissText = null,
+            onConfirm = { otherCourseDetail = null },
+        )
     }
 }
 

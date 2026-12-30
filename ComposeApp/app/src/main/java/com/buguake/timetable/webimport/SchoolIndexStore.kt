@@ -11,8 +11,9 @@ import java.io.IOException
  */
 class SchoolIndexStore private constructor(context: Context) {
 
-    private val sync = RepoSyncManager(context)
-    private val repoStore = RepoStore.getInstance(context)
+    private val appContext = context.applicationContext
+    private val sync = RepoSyncManager(appContext)
+    private val repoStore = RepoStore.getInstance(appContext)
 
     /** 本地缓存索引（首次使用前为 null；协议版本不兼容的缓存视为不可用）。 */
     fun loadCached(): SchoolIndexData? = sync.cachedIndex(repoStore.selected())
@@ -43,9 +44,20 @@ class SchoolIndexStore private constructor(context: Context) {
             ?: r
     }
 
-    /** 适配器脚本全文（缓存优先，未命中联网下载）。 */
-    suspend fun adapterJs(school: SchoolData, adapter: AdapterData): Result<String> =
-        sync.fetchAdapterScript(school.folder, adapter.jsPath, repoStore.selected())
+    /**
+     * APK 内置适配器覆盖：用于上游尚未合并的修复/扩展（如 CJLU 其他课程）。
+     * 存在 assets/webimport/<学校目录>/<脚本名> 时优先使用本地版本，其他学校仍走仓库下载缓存。
+     */
+    private fun localAdapterOverride(schoolFolder: String, jsPath: String): String? = runCatching {
+        appContext.assets.open("webimport/$schoolFolder/$jsPath")
+            .bufferedReader(Charsets.UTF_8).use { it.readText() }
+    }.getOrNull()
+
+    /** 适配器脚本全文（内置覆盖优先；否则缓存优先、未命中联网下载）。 */
+    suspend fun adapterJs(school: SchoolData, adapter: AdapterData): Result<String> {
+        localAdapterOverride(school.folder, adapter.jsPath)?.let { return Result.success(it) }
+        return sync.fetchAdapterScript(school.folder, adapter.jsPath, repoStore.selected())
+    }
 
     companion object {
         @Volatile private var INSTANCE: SchoolIndexStore? = null

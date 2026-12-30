@@ -8,8 +8,11 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [TimetableEntity::class, CourseEntity::class, ScheduleEntryEntity::class, ComboScheduleRuleEntity::class],
-    version = 7,
+    entities = [
+        TimetableEntity::class, CourseEntity::class, ScheduleEntryEntity::class,
+        ComboScheduleRuleEntity::class, OtherCourseEntity::class,
+    ],
+    version = 8,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -100,6 +103,27 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** 7 → 8：无固定时间的「其他课程」（实践课/课程设计等），按课表作用域存储。 */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `other_courses` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `timetableId` INTEGER NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `teacher` TEXT NOT NULL,
+                        `weekDesc` TEXT NOT NULL,
+                        `sortOrder` INTEGER NOT NULL,
+                        FOREIGN KEY(`timetableId`) REFERENCES `timetables`(`id`)
+                            ON UPDATE NO ACTION ON DELETE CASCADE)"""
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_other_courses_timetableId` " +
+                        "ON `other_courses` (`timetableId`)"
+                )
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase =
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -107,7 +131,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "composeapp.db"
                 )
-                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                     .build().also { INSTANCE = it }
             }
     }

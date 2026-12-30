@@ -45,6 +45,35 @@ interface ScheduleDao {
     @Query("SELECT * FROM courses WHERE hidden = 0 AND timetableId = :timetableId ORDER BY name")
     fun observeCourses(timetableId: Long): Flow<List<CourseEntity>>
 
+    // ---- 其他课程（无固定时间课程，如实践课/课程设计） ----
+
+    @Query("SELECT * FROM other_courses WHERE timetableId = :timetableId ORDER BY sortOrder, id")
+    fun observeOtherCourses(timetableId: Long): Flow<List<OtherCourseEntity>>
+
+    @Query("SELECT * FROM other_courses WHERE timetableId = :timetableId ORDER BY sortOrder, id")
+    suspend fun getOtherCourses(timetableId: Long): List<OtherCourseEntity>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertOtherCourses(courses: List<OtherCourseEntity>)
+
+    @Query("DELETE FROM other_courses WHERE timetableId = :timetableId")
+    suspend fun clearOtherCourses(timetableId: Long)
+
+    @Transaction
+    suspend fun copyOtherCourses(sourceTimetableId: Long, targetTimetableId: Long) {
+        val list = getOtherCourses(sourceTimetableId)
+        if (list.isNotEmpty()) {
+            insertOtherCourses(list.map { it.copy(id = 0, timetableId = targetTimetableId) })
+        }
+    }
+
+    /** 清空课表全部内容：课程（条目级联）与其他课程一并清除。 */
+    @Transaction
+    suspend fun clearTimetableAll(timetableId: Long) {
+        clearTimetableCourses(timetableId)
+        clearOtherCourses(timetableId)
+    }
+
     @Query("SELECT * FROM timetables ORDER BY createdAt, id")
     fun observeTimetables(): Flow<List<TimetableEntity>>
 
@@ -155,7 +184,7 @@ interface ScheduleDao {
         timetableId: Long,
         items: List<Pair<CourseEntity, List<ScheduleEntryEntity>>>,
     ) {
-        clearTimetableCourses(timetableId)
+        clearTimetableAll(timetableId)
         for ((course, entries) in items) {
             val id = insertCourse(course.copy(timetableId = timetableId))
             insertEntries(entries.map { it.copy(courseId = id) })
@@ -163,7 +192,7 @@ interface ScheduleDao {
     }
 
     /**
-     * 适配脚本导入落库（单事务）：更新学期/作息配置、整表替换课程与条目、按需替换组合作息。
+     * 适配脚本导入落库（单事务）：更新学期/作息配置、整表替换课程与条目、其他课程与组合作息。
      * [timetable] 为 null 表示配置无变化；[comboRules] 为 null 表示不改动组合作息，空列表表示清空。
      */
     @Transaction
@@ -171,13 +200,17 @@ interface ScheduleDao {
         timetable: TimetableEntity?,
         timetableId: Long,
         items: List<Pair<CourseEntity, List<ScheduleEntryEntity>>>,
+        otherCourses: List<OtherCourseEntity>,
         comboRules: List<ComboScheduleRuleEntity>?,
     ) {
         if (timetable != null) updateTimetable(timetable)
-        clearTimetableCourses(timetableId)
+        clearTimetableAll(timetableId)
         for ((course, entries) in items) {
             val id = insertCourse(course.copy(timetableId = timetableId))
             insertEntries(entries.map { it.copy(courseId = id) })
+        }
+        if (otherCourses.isNotEmpty()) {
+            insertOtherCourses(otherCourses.map { it.copy(timetableId = timetableId) })
         }
         if (comboRules != null) {
             deleteComboRules(timetableId)
@@ -207,6 +240,7 @@ interface ScheduleDao {
                 getEntriesOfCourse(old.id).map { it.copy(id = 0, courseId = newId, weeksCsv = fullWeeksCsv) }
             )
         }
+        copyOtherCourses(sourceTimetableId, targetTimetableId)
     }
 
     @Query("SELECT * FROM courses WHERE timetableId = :timetableId")

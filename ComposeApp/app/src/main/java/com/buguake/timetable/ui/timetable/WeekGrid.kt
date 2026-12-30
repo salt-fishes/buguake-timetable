@@ -742,7 +742,7 @@ private fun condensedLocation(e: EntryWithCourse): String {
  * 当前时间指示（今日列）：每分钟自动更新，位置平滑游走。
  *
  * 几何：向左指的三角形（◀），左顶点（顶角）恰好点在正在上课的课程卡片右边缘上，
- * 三角形主体向右伸出卡片外侧；不在上课时退化为贴在今日列右边界，仍以顶角接触边界。
+ * 三角形主体向右伸出卡片外侧；课间或当前没有任何课程时完全不显示。
  */
 @Composable
 private fun NowIndicator(
@@ -760,6 +760,17 @@ private fun NowIndicator(
     val firstM = first.start.hour * 60 + first.start.minute
     val lastM = last.end.hour * 60 + last.end.minute
     if (nowMinutes < firstM || nowMinutes > lastM) return
+
+    // 只在确实有课正在进行时显示：找到此刻正在上的课（本周条目），
+    // 取最右侧槽位的卡片右边缘作为顶角锚点；课间/无课时直接不绘制。
+    val active = clusters.asSequence()
+        .flatten()
+        .filter { (entry, _) ->
+            if (!entry.isInWeek(week)) return@filter false
+            val range = entry.minutesOfDay(sectionTimes) ?: return@filter false
+            nowMinutes >= range.first && nowMinutes < range.second
+        }
+        .maxByOrNull { it.second } ?: return
 
     var yRatio = 0f
     for (i in sectionTimes.indices) {
@@ -784,26 +795,12 @@ private fun NowIndicator(
     )
     val y = (animatedRatio * ROW_HEIGHT.value).dp
 
-    // 找到此刻正在上的课（本周条目），取最右侧槽位的卡片右边缘作为顶角锚点；
     // 课程卡片视觉右边缘 = cellW * (slot + 1) - 4dp（与 CourseBlock 的 2dp 外边距 + 2dp 内边距一致）
-    val active = clusters.asSequence()
-        .flatten()
-        .filter { (entry, _) ->
-            if (!entry.isInWeek(week)) return@filter false
-            val range = entry.minutesOfDay(sectionTimes) ?: return@filter false
-            nowMinutes >= range.first && nowMinutes < range.second
-        }
-        .maxByOrNull { it.second }
-    val anchorX = if (active != null) {
-        val (entry, slot) = active
-        val cluster = clusters.firstOrNull { c -> c.any { it.first.entryId == entry.entryId } }
-        val slotCount = (cluster?.maxOfOrNull { it.second } ?: slot) + 1
-        val cellW = colWidth / slotCount
-        cellW * (slot + 1) - 4.dp
-    } else {
-        // 课间 / 无课时：顶角贴在今日列右边界
-        colWidth
-    }
+    val (activeEntry, activeSlot) = active
+    val activeCluster = clusters.firstOrNull { c -> c.any { it.first.entryId == activeEntry.entryId } }
+    val slotCount = (activeCluster?.maxOfOrNull { it.second } ?: activeSlot) + 1
+    val cellW = colWidth / slotCount
+    val anchorX = cellW * (activeSlot + 1) - 4.dp
 
     // 用今日 accent（红）与表头的今日高亮同色，避免被当成杂线
     val lineColor = MaterialTheme.colorScheme.error

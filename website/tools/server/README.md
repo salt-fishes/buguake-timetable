@@ -5,8 +5,10 @@ App 的候选顺序是 jsDelivr → 本站镜像 → GitHub raw。
 
 > **注意（2026-12-26）**：`schedule.saltfish.top` 已迁移到 Cloudflare Pages（项目 `schedule`），
 > 线上 `/repo/` 来自 Cloudflare Pages 的部署快照。服务器上的 `buguake-repo-sync.timer`
-> 同步 `/var/www/buguake/repo/` 后，会调用 `buguake-deploy-pages.sh` 用 API Token 把
-> `/var/www/buguake` 整站重新部署到 Cloudflare Pages；未配置 Token 时只更新本机目录。
+> 每次会从 GitHub `main` 拉取官网页面/`data`/`downloads/update.json`、按当前版本从 GitHub
+> Release 补下 APK、同步上游导入源镜像，重建 `/var/www/buguake` 后调用
+> `buguake-deploy-pages.sh` 用 API Token 整站部署到 Cloudflare Pages；未配置 Token 时只更新本机目录。
+> 因此本地发版只需推送 `website` 同步提交（含 `downloads/update.json`），无需手工维护服务器目录。
 
 - **部署时**：`sync-repo.ps1` 在本地拉取并通过 `deploy.ps1` 上传（强制刷新）。
 - **日常**：服务器上的 `buguake-repo-sync.timer` 每 6 小时直接拉取上游，
@@ -47,9 +49,9 @@ journalctl -u buguake-repo-sync.service -n 40 --no-pager
 curl -sI https://schedule.saltfish.top/ | head -5
 ```
 
-> 服务器 `/var/www/buguake` 是整站部署源（含 `index.html`、`assets/`、`data/`、`downloads/`、`repo/`）。
-> 本地执行 `deploy.ps1` 直接上传 Cloudflare Pages 时不会更新服务器目录；如后续改了官网页面或
-> APK，请同步更新服务器 `/var/www/buguake`，否则下一次 timer 部署会用服务器旧文件覆盖线上。
+> 服务器 `/var/www/buguake` 是整站部署源（含 `index.html`、`assets/`、`data/`、`downloads/`、`repo/`），
+> 由 `buguake-sync-repo.sh` 每次从 GitHub `main` 与 Release 资产自动重建；旧 APK 会保留在服务器
+> `downloads/` 中。请确保发版后 `website/downloads/update.json` 已随官网同步提交推送到 `main`。
 
 ## 安装（新服务器）
 

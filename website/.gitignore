@@ -4,12 +4,13 @@ tools/.tmp/
 # 根 .gitignore 的全局 *.png 忽略在此作废：官网图标必须入库
 !assets/img/*.png
 
-# APK 不入库（12MB 二进制；由服务器直取 Release 或 deploy.ps1 按需上传）
-downloads/
+# APK 不入库（12MB 二进制；由服务器直取 Release 或 deploy.ps1 按需上传）；
+# update.json 入库作为版本事实源，供服务器定时同步构建整站
+downloads/*
+!downloads/update.json
 
 # 导入源镜像（约 8MB 的生成物；由 sync-repo.ps1 拉取并随 deploy 上传）
 repo/
 
 # Wrangler 本地缓存（Cloudflare Pages 部署凭据缓存）
 .wrangler/
-

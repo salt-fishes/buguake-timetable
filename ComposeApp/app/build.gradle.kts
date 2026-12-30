@@ -29,8 +29,8 @@ android {
         // 同时使 Android 15+ 的强制 edge-to-edge 生效（对应金标联盟「Android 15 及以上」方案）。
         // 依赖 enableEdgeToEdge()：布局延伸 + 导航条背景透明已在 MainActivity 开启。
         targetSdk = 37
-        versionCode = 20
-        versionName = "1.8.6"
+        versionCode = 21
+        versionName = "1.8.7"
 
         // 仅保留 arm64-v8a（已无原生库依赖，收窄以备将来）
         ndk {

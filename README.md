@@ -19,7 +19,7 @@
 
 </div>
 
-> 当前版本 **v1.8.3**｜支持 Android 8.0 及以上（arm64-v8a）｜JDK 21 + Android SDK 37 构建
+> 当前版本 **v1.8.4**｜支持 Android 8.0 及以上（arm64-v8a）｜JDK 21 + Android SDK 37 构建
 
 ## 🖼️ 界面预览
 
@@ -45,9 +45,9 @@
 
 ## 🚀 最近更新
 
-**v1.8.3**（2026-12-30）：首页新增「其他课程」区域展示实践课/课程设计；考试设置补充首页时间轴显示规则；修复课程数超过 12 门导入卡死与已有课表选项闪退。
+**v1.8.4**（2026-12-31）：课程提醒可靠性优化并新增运行诊断；全应用页面精简说明文字、统一设计并补齐恢复默认作息、清空考试日历、对比结果复制等缺口。
 
-完整记录见 [官网更新日志](https://schedule.saltfish.top/changelog.html) · [GitHub Releases](https://github.com/salt-fishes/buguake-timetable/releases) · [v1.8.3 发版说明](docs/releases/v1.8.3.md)（[v1.8.2](docs/releases/v1.8.2.md)、[v1.8.1](docs/releases/v1.8.1.md)、[v1.8](docs/releases/v1.8.md)）。
+完整记录见 [官网更新日志](https://schedule.saltfish.top/changelog.html) · [GitHub Releases](https://github.com/salt-fishes/buguake-timetable/releases) · [v1.8.4 发版说明](docs/releases/v1.8.4.md)（[v1.8.3](docs/releases/v1.8.3.md)、[v1.8.2](docs/releases/v1.8.2.md)、[v1.8.1](docs/releases/v1.8.1.md)、[v1.8](docs/releases/v1.8.md)）。
 
 ## 📚 文档与项目结构
 
